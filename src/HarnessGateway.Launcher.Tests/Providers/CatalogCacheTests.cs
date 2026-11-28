@@ -438,24 +438,25 @@ public class CatalogCacheTests
                 platformDirectory.StartsWith(localAppData, StringComparison.Ordinal)).IsTrue();
         }
 
-        // The constructor that takes no path writes through to that
-        // platform location: one fetch, snapshot present, cleaned up
-        // after the test.
-        StubHttpMessageHandler handler = new(CatalogJson);
-        CatalogCache cache = new(CreateRepository(handler), new FakeTimeProvider(Baseline));
+        // The default path is asserted as a path only: fetching through it
+        // would clobber, then delete, the developer's real snapshot. The
+        // fetch runs against this test's own temp file so every cache read
+        // and write in the suite stays in isolated storage.
+        string dir = CreateTempDir();
         try
         {
+            string filePath = Path.Combine(dir, "models-dev-catalog.json");
+            StubHttpMessageHandler handler = new(CatalogJson);
+            CatalogCache cache = CreateCache(filePath, handler, new FakeTimeProvider(Baseline));
+
             CatalogCacheResult result = await cache.GetCatalogAsync();
 
             await Assert.That(result.Catalog).IsNotNull();
-            await Assert.That(File.Exists(CatalogCache.DefaultCacheFilePath)).IsTrue();
+            await Assert.That(File.Exists(filePath)).IsTrue();
         }
         finally
         {
-            if (File.Exists(CatalogCache.DefaultCacheFilePath))
-            {
-                File.Delete(CatalogCache.DefaultCacheFilePath);
-            }
+            Directory.Delete(dir, true);
         }
     }
 
