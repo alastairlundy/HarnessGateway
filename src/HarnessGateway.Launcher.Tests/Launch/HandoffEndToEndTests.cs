@@ -150,7 +150,8 @@ public class HandoffEndToEndTests
             (LaunchFlow flow, tempDir, string dumpPath) = CreateFlow(
                 Catalog(("openai", ["gpt-4o"])));
 
-            LaunchOutcome outcome = await flow.ExecuteAsync(Request("gpt-4o", cleanEnv: true));
+            (LaunchOutcome outcome, _) = await ConsoleOutputCapture.RunAsync(
+                () => flow.ExecuteAsync(Request("gpt-4o", cleanEnv: true)));
 
             await Assert.That(outcome is LaunchCompleted).IsTrue();
             ChildDump dump = ChildDump.Read(dumpPath);
