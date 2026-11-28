@@ -367,6 +367,68 @@ public class ProviderResolutionTests
     }
 
     [Test]
+    public async Task Resolve_qualified_reference_resolves_to_the_listed_entry_and_its_overrides()
+    {
+        // The re-run the ambiguity refusal recommends: the reference itself is
+        // absent from the saved list, but its bare name is listed, so the
+        // launch resolves to that entry and layers its endpoint and protocol
+        // overrides over the provider defaults.
+        LauncherSettings settings = SettingsWith(
+            "primary",
+            Entry(
+                "primary",
+                uri: "https://api.example.com/v1",
+                defaultModel: "gpt-4o",
+                models:
+                [
+                    Model("gpt-4o"),
+                    Model("gpt-5", ProtocolKind.Anthropic, new Uri("https://per-model.example/v1")),
+                ]));
+
+        ProviderResolutionResult result = ProviderResolution.Resolve(settings, "primary", null, null, "openai/gpt-5");
+
+        LaunchResolution.ProviderCase providerCase = CaseOf(result);
+        await Assert.That(providerCase.Model).IsEqualTo("openai/gpt-5");
+        await Assert.That(providerCase.Protocol).IsEqualTo(ProtocolKind.Anthropic);
+        await Assert.That(providerCase.BaseUri).IsEqualTo(new Uri("https://per-model.example/v1"));
+    }
+
+    [Test]
+    public async Task Resolve_qualified_reference_matching_verbatim_still_wins_over_the_bare_name()
+    {
+        // A saved entry may itself carry a qualified name: the verbatim match
+        // is the primary lookup, so such an entry keeps its own overrides.
+        LauncherSettings settings = SettingsWith(
+            "primary",
+            Entry(
+                "primary",
+                models:
+                [
+                    Model("gpt-5", ProtocolKind.OpenAiResponses),
+                    Model("openai/gpt-5", ProtocolKind.Anthropic),
+                ]));
+
+        ProviderResolutionResult result = ProviderResolution.Resolve(settings, "primary", null, null, "openai/gpt-5");
+
+        LaunchResolution.ProviderCase providerCase = CaseOf(result);
+        await Assert.That(providerCase.Protocol).IsEqualTo(ProtocolKind.Anthropic);
+    }
+
+    [Test]
+    public async Task Resolve_qualified_reference_with_an_unlisted_bare_name_is_still_refused()
+    {
+        LauncherSettings settings = SettingsWith(
+            "primary",
+            Entry("primary", defaultModel: "gpt-5", models: [Model("gpt-5")]));
+
+        ProviderResolutionResult result = ProviderResolution.Resolve(settings, "primary", null, null, "openai/gpt-4");
+
+        ProviderResolutionResult.Failed failed = (ProviderResolutionResult.Failed)result;
+        await Assert.That(failed.Failure).IsEqualTo(ProviderResolutionFailure.UnlistedModel);
+        await Assert.That(failed.Message).Contains("'openai/gpt-4'");
+    }
+
+    [Test]
     public async Task Resolve_unlisted_model_is_refused_with_a_close_match_hint()
     {
         LauncherSettings settings = SettingsWith(

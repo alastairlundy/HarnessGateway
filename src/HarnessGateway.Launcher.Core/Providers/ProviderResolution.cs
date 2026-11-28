@@ -24,7 +24,9 @@ public static class ProviderResolution
     /// top of it, and return the provider case or - when no saved provider
     /// exists and the flag pair is complete - the keyless ad-hoc case. The
     /// unlisted-model guard applies here: a named effective model outside a
-    /// non-empty models array is refused (exit 3 upstream).
+    /// non-empty models array is refused (exit 3 upstream), unless it is a
+    /// qualified <c>provider/model</c> reference whose bare name is listed -
+    /// that reference resolves to the listed entry and keeps its overrides.
     /// </summary>
     public static ProviderResolutionResult Resolve(
         LauncherSettings settings,
@@ -171,8 +173,7 @@ public static class ProviderResolution
 
             if (applyUnlistedModelGuard && effectiveModel is not null && entry.Models.Count > 0)
             {
-                ModelEntry? listed = entry.Models.FirstOrDefault(m =>
-                    string.Equals(m.Name, effectiveModel, StringComparison.OrdinalIgnoreCase));
+                ModelEntry? listed = FindListedModel(entry, effectiveModel);
 
                 if (listed is null)
                 {
@@ -225,6 +226,36 @@ public static class ProviderResolution
             string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase)) is { } match
             ? Result.Ok(match)
             : Result.Fail<Provider>("");
+
+    /// <summary>
+    /// Matches an effective model against the entry's saved list: the
+    /// reference itself first, then - for a qualified <c>prefix/name</c>
+    /// reference - its bare-name part, so the reference the ambiguity refusal
+    /// recommends re-running with resolves to the same saved entry and keeps
+    /// that entry's endpoint and protocol overrides. The prefix is a
+    /// harness-side provider identifier, not a saved entry name, so only the
+    /// bare name is matched; a reference whose bare name is not listed is
+    /// refused like any unlisted model.
+    /// </summary>
+    private static ModelEntry? FindListedModel(Provider entry, string effectiveModel)
+    {
+        ModelEntry? direct = entry.Models.FirstOrDefault(m =>
+            string.Equals(m.Name, effectiveModel, StringComparison.OrdinalIgnoreCase));
+        if (direct is not null)
+        {
+            return direct;
+        }
+
+        int separator = effectiveModel.LastIndexOf('/');
+        if (separator < 0)
+        {
+            return null;
+        }
+
+        string bareName = effectiveModel[(separator + 1)..];
+        return entry.Models.FirstOrDefault(m =>
+            string.Equals(m.Name, bareName, StringComparison.OrdinalIgnoreCase));
+    }
 
     private static string UnknownNameMessage(LauncherSettings settings, string name)
     {

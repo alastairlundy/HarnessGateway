@@ -539,7 +539,10 @@ catalog is the opposite: launching with a model that is not in the list,
 whether passed with `--model` or stored as the entry's default model, is a
 user-rectifiable refusal that exits with code 3. Passing a complete
 `--endpoint <url> --protocol <protocol>` pair for the launch exempts it from
-that guard.
+that guard. A qualified `provider/model` reference matches the saved entry
+through the bare name it carries, so a reference the launcher recommends
+re-running with still resolves to that entry and its endpoint and protocol
+overrides.
 
 For `remove`, `set-key`, and `clear-key`, a name that matches no saved entry
 exits with code 8.

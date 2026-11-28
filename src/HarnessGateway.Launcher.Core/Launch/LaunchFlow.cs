@@ -267,9 +267,9 @@ public sealed class LaunchFlow
             // synthesize their own `providerId/model` reference (OpenCode,
             // Kilo) stay out, or their reference would be qualified twice.
             // `resolvedModel` deliberately stays the pre-qualification name:
-            // --persist model must save what the user typed, or the unchanged
-            // unlisted-model guard would reject a qualified reference that
-            // is not a member of the saved provider's own list next launch.
+            // --persist model saves what the user typed, and the bare name is
+            // what both the saved model list and the catalog layer match on
+            // next launch.
             if (resolvedModel is not null && adapter.Metadata.ResolvesModelsInOwnCatalog)
             {
                 CatalogCacheResult catalogResult = await _catalogCache

@@ -124,8 +124,8 @@ public class LaunchFlowQualificationTests
         await Assert.That(ModelOf(adapter.LastLaunch!.Launch)).IsEqualTo("openai/gpt-4o");
         await Assert.That(picker.CallCount).IsEqualTo(0);
 
-        // Persisting the qualified reference would poison the unchanged
-        // unlisted-model guard on the next launch; the bare name is saved.
+        // The bare name is saved: it is what the saved model list and the
+        // catalog layer both match on next launch.
         SettingsStore settingsStore = new(
             Path.Combine(tempDir, "settings"), new FakeSecureKeyStore());
         LauncherSettings saved = await settingsStore.LoadAsync();
@@ -254,6 +254,31 @@ public class LaunchFlowQualificationTests
         LaunchRefused refusal = (LaunchRefused)outcome;
         await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.UnlistedModel);
         await Assert.That(adapter.LastLaunch).IsNull();
+        await Assert.That(picker.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Qualified_reference_rerun_resolves_to_the_listed_entry()
+    {
+        // The re-run the ambiguity refusal recommends: the saved list is
+        // non-empty and lists the bare name, so the qualified reference
+        // resolves to that entry and keeps its protocol override instead of
+        // exiting 3 as unlisted.
+        AICatalog catalog = Catalog(
+            ("openai", ["gpt-4o"]),
+            ("anthropic", ["gpt-4o"]));
+        ScriptedModelChoicePrompt picker = new();
+        ModelEntry listed = new() { Name = "gpt-4o", Protocol = ProtocolKind.Anthropic };
+        (LaunchFlow flow, _, QualifyingAdapter adapter) =
+            CreateFlow(catalog, picker, listedModels: [listed]);
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("anthropic/gpt-4o"));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(ModelOf(adapter.LastLaunch!.Launch)).IsEqualTo("anthropic/gpt-4o");
+        LaunchResolution.ProviderCase providerCase =
+            (LaunchResolution.ProviderCase)adapter.LastLaunch.Launch;
+        await Assert.That(providerCase.Protocol).IsEqualTo(ProtocolKind.Anthropic);
         await Assert.That(picker.CallCount).IsEqualTo(0);
     }
 
