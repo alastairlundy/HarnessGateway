@@ -139,24 +139,45 @@ public class LaunchFlowQualificationTests
     }
 
     [Test]
-    public async Task Qualified_reference_skips_the_catalog_lookup()
+    public async Task Slashed_model_id_matching_several_providers_refuses_as_ambiguous()
     {
-        // An already qualified reference needs no translation, so the flow
-        // never reads or fetches the catalog for it: a lookup would have
-        // saved the fetched snapshot under the temp directory. The
-        // reference reaches the plan unchanged.
-        AICatalog catalog = Catalog(("openai", ["gpt-4o"]));
+        // Model IDs contain slashes and vendor names no provider, so the
+        // lookup runs for this reference too: an ambiguous model ID is
+        // refused here instead of reaching the harness as a Qualified
+        // pass-through the harness could not resolve.
+        AICatalog catalog = Catalog(
+            ("openrouter", ["vendor/model-x"]),
+            ("ambient", ["vendor/model-x"]));
         ScriptedModelChoicePrompt picker = new();
-        (LaunchFlow flow, string tempDir, QualifyingAdapter adapter) =
+        (LaunchFlow flow, _, QualifyingAdapter adapter) =
             CreateFlow(catalog, picker);
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(
+            Request("vendor/model-x", nonInteractive: true));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.AmbiguousModel);
+        await Assert.That(adapter.LastLaunch).IsNull();
+        await Assert.That(picker.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Provider_scoped_reference_reaches_the_adapter_unchanged()
+    {
+        // The lookup runs for slash references now, but a provider-scoped
+        // one still passes through: openai/gpt-4o names a provider that
+        // lists the model even though a mirror lists the full string as a
+        // model ID, and the reference the user typed ships as-is.
+        AICatalog catalog = Catalog(
+            ("openai", ["gpt-4o"]),
+            ("openrouter", ["openai/gpt-4o"]));
+        ScriptedModelChoicePrompt picker = new();
+        (LaunchFlow flow, _, QualifyingAdapter adapter) = CreateFlow(catalog, picker);
 
         LaunchOutcome outcome = await flow.ExecuteAsync(Request("openai/gpt-4o"));
 
         await Assert.That(outcome is LaunchCompleted).IsTrue();
         await Assert.That(ModelOf(adapter.LastLaunch!.Launch)).IsEqualTo("openai/gpt-4o");
-        await Assert.That(
-                File.Exists(Path.Combine(tempDir, "models-dev-catalog.json")))
-            .IsFalse();
         await Assert.That(picker.CallCount).IsEqualTo(0);
     }
 

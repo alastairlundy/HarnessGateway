@@ -106,6 +106,73 @@ public class ModelQualifierTests
     }
 
     [Test]
+    public async Task Reference_that_is_both_provider_scoped_and_a_catalog_model_id_passes_through()
+    {
+        // openai/gpt-4o names a provider that lists the model, and
+        // aggregators mirror the full string as a model ID of their own:
+        // provider-scoped wins the both-case, so the reference the user
+        // typed is never refused as ambiguous or rewritten.
+        AICatalog catalog = Catalog(
+            ("openai", ["gpt-4o"]),
+            ("openrouter", ["openai/gpt-4o"]),
+            ("ambient", ["openai/gpt-4o"]));
+
+        ModelQualification result = new ModelQualifier().Qualify("openai/gpt-4o", catalog);
+
+        ModelQualification.Qualified qualified = (ModelQualification.Qualified)result;
+        await Assert.That(qualified.Reference).IsEqualTo("openai/gpt-4o");
+    }
+
+    [Test]
+    public async Task Slashed_reference_naming_no_provider_with_one_model_id_match_qualifies_canonically()
+    {
+        // Model IDs contain slashes: vendor/model-x names no provider, so
+        // it gets the bare name's count logic - the unique match becomes
+        // the catalog's canonical provider/model reference.
+        AICatalog catalog = Catalog(
+            ("openrouter", ["vendor/model-x"]),
+            ("ambient", ["unrelated"]));
+
+        ModelQualification result = new ModelQualifier().Qualify("vendor/model-x", catalog);
+
+        ModelQualification.Qualified qualified = (ModelQualification.Qualified)result;
+        await Assert.That(qualified.Reference).IsEqualTo("openrouter/vendor/model-x");
+    }
+
+    [Test]
+    public async Task Slashed_reference_naming_no_provider_with_several_model_id_matches_is_ambiguous()
+    {
+        // The case a Qualified pass-through used to hide: the same
+        // slashed model ID under two providers is ambiguous, not
+        // confirmed - the picker or the refusal consumes it instead of
+        // the harness failing on it.
+        AICatalog catalog = Catalog(
+            ("openrouter", ["vendor/model-x"]),
+            ("ambient", ["vendor/model-x"]));
+
+        ModelQualification result = new ModelQualifier().Qualify("vendor/model-x", catalog);
+
+        ModelQualification.Ambiguous ambiguous = (ModelQualification.Ambiguous)result;
+        await Assert.That(ambiguous.Candidates.Count).IsEqualTo(2);
+        await Assert.That(ambiguous.Candidates[0]).IsEqualTo("ambient/vendor/model-x");
+        await Assert.That(ambiguous.Candidates[1]).IsEqualTo("openrouter/vendor/model-x");
+    }
+
+    [Test]
+    public async Task Slashed_reference_unknown_to_the_catalog_passes_through()
+    {
+        // Not provider-scoped and not a catalog model ID: a namespaced
+        // reference the catalog does not know stays the harness's
+        // business, pass-through unchanged.
+        AICatalog catalog = Catalog(("openai", ["gpt-4o"]));
+
+        ModelQualification result = new ModelQualifier().Qualify("my-gateway/custom-model", catalog);
+
+        ModelQualification.Qualified qualified = (ModelQualification.Qualified)result;
+        await Assert.That(qualified.Reference).IsEqualTo("my-gateway/custom-model");
+    }
+
+    [Test]
     public async Task Missing_catalog_passes_the_bare_name_through_with_the_degraded_warning()
     {
         ModelQualification result = new ModelQualifier().Qualify("gpt-4o", catalog: null);

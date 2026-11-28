@@ -550,10 +550,14 @@ exits with code 8.
 ### Models and provider disambiguation
 
 A `-m`/`--model` value is either a bare name (`gpt-5`) or a qualified
-`provider/model` reference (`openai/gpt-5`). A qualified reference is already
-in the harness's own namespace and reaches the harness unchanged. The launcher
-translates a bare name at the launch handoff, after it resolves the provider
-and its saved model but before the harness starts. That happens only for
+`provider/model` reference (`openai/gpt-5`). A reference whose first segment
+names a Harness-side provider is already in the harness's own namespace and
+reaches the harness unchanged. A slash-bearing reference that names no
+provider but matches catalog model IDs is qualified like a bare name, because
+model IDs themselves contain slashes and several Harness-side providers can
+list the same one. The launcher translates a bare name at the launch handoff,
+after it resolves the provider and its saved model but before the harness
+starts. That happens only for
 harnesses that resolve model references in their own multi-provider catalog
 (today `pi` only). Other harnesses take the model as resolved from the provider
 entry.
