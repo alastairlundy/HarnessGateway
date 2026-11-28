@@ -246,15 +246,18 @@ public class LaunchFlowQualificationTests
     {
         // OpenCode and Kilo synthesize providerId/model themselves; the flag
         // defaults off for them, so a catalog match must not rewrite it.
+        // The bare input is the point: with a unique catalog match on
+        // gpt-4o, a removed capability gate would qualify it to
+        // openai/gpt-4o and fail the assertion below.
         AICatalog catalog = Catalog(("openai", ["gpt-4o"]));
         ScriptedModelChoicePrompt picker = new();
         (LaunchFlow flow, _, QualifyingAdapter plain) =
             CreateFlow(catalog, picker, capability: false);
 
-        LaunchOutcome outcome = await flow.ExecuteAsync(Request("openai/gpt-4o"));
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("gpt-4o"));
 
         await Assert.That(outcome is LaunchCompleted).IsTrue();
-        await Assert.That(ModelOf(plain.LastLaunch!.Launch)).IsEqualTo("openai/gpt-4o");
+        await Assert.That(ModelOf(plain.LastLaunch!.Launch)).IsEqualTo("gpt-4o");
         await Assert.That(picker.CallCount).IsEqualTo(0);
     }
 
