@@ -283,18 +283,17 @@ public sealed class WizardPipeline
                             .Contains(protocolToCheck.Value))))
             {
                 // A check that failed is not a harness that is absent, and the
-                // aggregate messages below claim the latter - so they say which
-                // one happened rather than always asserting an install is needed.
-                bool anyCheckFailed = probed.Exists(
-                    pair => pair.Availability.Status == AvailabilityStatus.Unknown);
-
+                // aggregate messages below claim the latter - so they take the
+                // probe results and let each harness's own status decide: only
+                // an Absent probe gets an install hint, an Unknown one surfaces
+                // the cause of the check that failed instead.
                 if (protocolToCheck is null)
                 {
-                    WriteNoHarnessInstalled(anyCheckFailed);
+                    WriteNoHarnessInstalled(probed);
                     return (null, WizardAbortReason.NoHarnessInstalled);
                 }
 
-                WriteNoInstalledSupports(protocolToCheck.Value, anyCheckFailed);
+                WriteNoInstalledSupports(protocolToCheck.Value, probed);
                 return (null, WizardAbortReason.NoHarnessSupportsProtocol);
             }
 
@@ -383,31 +382,64 @@ public sealed class WizardPipeline
     private static bool HasProtocolOverride(Provider? provider) =>
         provider?.Models.Any(model => model.Protocol is not null) == true;
 
-    private void WriteNoHarnessInstalled(bool anyCheckFailed)
+    private void WriteNoHarnessInstalled(
+        IReadOnlyList<(IHarnessAdapter Adapter, AvailabilityResult Availability)> probed)
     {
+        bool anyCheckFailed = probed.Any(
+            pair => pair.Availability.Status == AvailabilityStatus.Unknown);
+
         _console.WriteError(anyCheckFailed
             ? "No agent harness could be confirmed installed on this machine. Install one and re-run:"
             : "No agent harness is installed on this machine. Install one and re-run:");
-        foreach (IHarnessAdapter adapter in _adapters)
-        {
-            _console.WriteError($"  {adapter.Metadata.Name}: {adapter.Metadata.InstallHint}");
-        }
+        WriteProbeGuidance(probed);
         _console.WriteError(AvailabilityMessages.NotOnPath);
     }
 
-    private void WriteNoInstalledSupports(ProtocolKind protocol, bool anyCheckFailed)
+    private void WriteNoInstalledSupports(
+        ProtocolKind protocol,
+        IReadOnlyList<(IHarnessAdapter Adapter, AvailabilityResult Availability)> probed)
     {
+        bool anyCheckFailed = probed.Any(
+            pair => pair.Availability.Status == AvailabilityStatus.Unknown);
+
         _console.WriteError(anyCheckFailed
             ? $"No agent harness could be confirmed as supporting the {ProviderResolution.ProtocolName(protocol)} "
               + "protocol. Install one and re-run:"
             : $"No installed agent harness supports the {ProviderResolution.ProtocolName(protocol)} " +
               "protocol. Install one and re-run:");
-        foreach (IHarnessAdapter adapter in _adapters.Where(
-                     a => a.Metadata.SupportedProtocols.Contains(protocol)))
-        {
-            _console.WriteError($"  {adapter.Metadata.Name}: {adapter.Metadata.InstallHint}");
-        }
+        WriteProbeGuidance(probed.Where(
+            pair => pair.Adapter.Metadata.SupportedProtocols.Contains(protocol)));
         _console.WriteError(AvailabilityMessages.NotOnPath);
+    }
+
+    /// <summary>
+    /// The per-harness lines under the aggregate no-harness messages: an
+    /// install hint only for a probe that ran and found nothing, and the
+    /// cause of the check for one that could not run. A failed probe never
+    /// established that anything is missing, so it carries no install advice
+    /// - only Absent does. The guard that reaches these messages excludes
+    /// Found from both sets, so that status has no line.
+    /// </summary>
+    private void WriteProbeGuidance(
+        IEnumerable<(IHarnessAdapter Adapter, AvailabilityResult Availability)> probed)
+    {
+        foreach ((IHarnessAdapter adapter, AvailabilityResult availability) in probed)
+        {
+            switch (availability.Status)
+            {
+                case AvailabilityStatus.Absent:
+                    _console.WriteError(
+                        $"  {adapter.Metadata.Name}: {adapter.Metadata.InstallHint}");
+                    break;
+                case AvailabilityStatus.Unknown:
+                    _console.WriteError(
+                        $"  {AvailabilityMessages.CheckFailed(adapter.Metadata, availability.Cause)}");
+                    break;
+                default:
+                    throw new InvalidOperationException(
+                        $"unexpected availability status '{availability.Status}'");
+            }
+        }
     }
 
     private static string BuildUnavailableMessage(IHarnessAdapter adapter, AvailabilityResult availability)
