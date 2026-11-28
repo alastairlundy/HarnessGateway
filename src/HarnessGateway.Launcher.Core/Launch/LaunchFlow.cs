@@ -270,7 +270,14 @@ public sealed class LaunchFlow
             // --persist model saves what the user typed, and the bare name is
             // what both the saved model list and the catalog layer match on
             // next launch.
-            if (resolvedModel is not null && adapter.Metadata.ResolvesModelsInOwnCatalog)
+            // An already provider-qualified reference is in the harness's own
+            // namespace and reaches the plan unchanged, so the lookup below
+            // (a disk read, plus a network fetch when the snapshot is cold or
+            // stale) would buy nothing for it and is skipped. Only a bare
+            // name pays the lookup, because only the catalog can resolve one.
+            if (resolvedModel is not null
+                && adapter.Metadata.ResolvesModelsInOwnCatalog
+                && !ModelQualifier.IsAlreadyQualified(resolvedModel))
             {
                 CatalogCacheResult catalogResult = await _catalogCache
                     .GetCatalogAsync(ct).ConfigureAwait(false);

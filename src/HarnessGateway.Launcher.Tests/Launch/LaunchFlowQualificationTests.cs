@@ -130,6 +130,34 @@ public class LaunchFlowQualificationTests
             Path.Combine(tempDir, "settings"), new FakeSecureKeyStore());
         LauncherSettings saved = await settingsStore.LoadAsync();
         await Assert.That(saved.Providers[0].DefaultModel).IsEqualTo("gpt-4o");
+
+        // The lookup runs for a bare name: the fetch saves its snapshot
+        // under the test's temp directory.
+        await Assert.That(
+                File.Exists(Path.Combine(tempDir, "models-dev-catalog.json")))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task Qualified_reference_skips_the_catalog_lookup()
+    {
+        // An already qualified reference needs no translation, so the flow
+        // never reads or fetches the catalog for it: a lookup would have
+        // saved the fetched snapshot under the temp directory. The
+        // reference reaches the plan unchanged.
+        AICatalog catalog = Catalog(("openai", ["gpt-4o"]));
+        ScriptedModelChoicePrompt picker = new();
+        (LaunchFlow flow, string tempDir, QualifyingAdapter adapter) =
+            CreateFlow(catalog, picker);
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("openai/gpt-4o"));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(ModelOf(adapter.LastLaunch!.Launch)).IsEqualTo("openai/gpt-4o");
+        await Assert.That(
+                File.Exists(Path.Combine(tempDir, "models-dev-catalog.json")))
+            .IsFalse();
+        await Assert.That(picker.CallCount).IsEqualTo(0);
     }
 
     [Test]

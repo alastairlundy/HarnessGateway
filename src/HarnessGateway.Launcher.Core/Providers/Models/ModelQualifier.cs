@@ -34,7 +34,7 @@ public sealed class ModelQualifier
         // Already provider-qualified: the harness resolves it as-is, and
         // re-qualifying would rewrite a reference that is already correct
         // (or, with no catalog, wrongly report it degraded).
-        if (modelReference.Contains('/'))
+        if (IsAlreadyQualified(modelReference))
         {
             return new ModelQualification.Qualified(modelReference);
         }
@@ -58,6 +58,16 @@ public sealed class ModelQualifier
 
         return new ModelQualification.Ambiguous(candidates);
     }
+
+    /// <summary>
+    /// True for a reference already shaped <c>provider/model</c>: it is in
+    /// the harness's own namespace and passes through without translation.
+    /// Shared with the launch flow, which gates its catalog lookup on this
+    /// so an already qualified reference never pays the disk or network
+    /// read the lookup costs.
+    /// </summary>
+    public static bool IsAlreadyQualified(string modelReference) =>
+        modelReference.Contains('/');
 
     /// <summary>
     /// Every harness-side provider that lists the bare name, as
