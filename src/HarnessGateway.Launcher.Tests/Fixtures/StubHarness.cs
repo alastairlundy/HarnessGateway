@@ -32,5 +32,4 @@ if (args.Length > 0)
 
 // The file is the test-readable record; echo it too so a manual run of the
 // fixture is a useful probe in its own right.
-Console.Write(dump.ToString());
 Console.WriteLine($"Stub harness: {arguments.Length} arguments, {environmentCount} environment variables.");
