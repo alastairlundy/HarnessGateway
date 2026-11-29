@@ -285,8 +285,9 @@ public sealed class WizardPipeline
                 // A check that failed is not a harness that is absent, and the
                 // aggregate messages below claim the latter - so they take the
                 // probe results and let each harness's own status decide: only
-                // an Absent probe gets an install hint, an Unknown one surfaces
-                // the cause of the check that failed instead.
+                // an Absent probe earns install advice - the header's
+                // instruction and the per-harness hint alike - while an
+                // Unknown one surfaces the cause of the check that failed.
                 if (protocolToCheck is null)
                 {
                     WriteNoHarnessInstalled(probed);
@@ -387,10 +388,14 @@ public sealed class WizardPipeline
     {
         bool anyCheckFailed = probed.Any(
             pair => pair.Availability.Status == AvailabilityStatus.Unknown);
+        bool anyConfirmedAbsent = probed.Any(
+            pair => pair.Availability.Status == AvailabilityStatus.Absent);
 
-        _console.WriteError(anyCheckFailed
-            ? "No agent harness could be confirmed installed on this machine. Install one and re-run:"
-            : "No agent harness is installed on this machine. Install one and re-run:");
+        _console.WriteError(AggregateHeader(
+            anyCheckFailed
+                ? "No agent harness could be confirmed installed on this machine"
+                : "No agent harness is installed on this machine",
+            anyConfirmedAbsent));
         WriteProbeGuidance(probed);
         _console.WriteError(AvailabilityMessages.NotOnPath);
     }
@@ -399,18 +404,37 @@ public sealed class WizardPipeline
         ProtocolKind protocol,
         IReadOnlyList<(IHarnessAdapter Adapter, AvailabilityResult Availability)> probed)
     {
+        List<(IHarnessAdapter Adapter, AvailabilityResult Availability)> capable = probed
+            .Where(pair => pair.Adapter.Metadata.SupportedProtocols.Contains(protocol))
+            .ToList();
         bool anyCheckFailed = probed.Any(
             pair => pair.Availability.Status == AvailabilityStatus.Unknown);
 
-        _console.WriteError(anyCheckFailed
-            ? $"No agent harness could be confirmed as supporting the {ProviderResolution.ProtocolName(protocol)} "
-              + "protocol. Install one and re-run:"
-            : $"No installed agent harness supports the {ProviderResolution.ProtocolName(protocol)} " +
-              "protocol. Install one and re-run:");
-        WriteProbeGuidance(probed.Where(
-            pair => pair.Adapter.Metadata.SupportedProtocols.Contains(protocol)));
+        // Only a capable Absent justifies "Install one and re-run" here: an
+        // absent harness that does not support the protocol would not satisfy
+        // it, and the clause introduces the capable list below.
+        bool anyConfirmedAbsent = capable.Any(
+            pair => pair.Availability.Status == AvailabilityStatus.Absent);
+
+        _console.WriteError(AggregateHeader(
+            anyCheckFailed
+                ? $"No agent harness could be confirmed as supporting the {ProviderResolution.ProtocolName(protocol)} protocol"
+                : $"No installed agent harness supports the {ProviderResolution.ProtocolName(protocol)} protocol",
+            anyConfirmedAbsent));
+        WriteProbeGuidance(capable);
         _console.WriteError(AvailabilityMessages.NotOnPath);
     }
+
+    /// <summary>
+    /// The header of an aggregate no-harness message: the claim about what the
+    /// probes established, then the install instruction only when a probe in
+    /// the list below confirmed a harness absent - a failed check never
+    /// established that anything is missing, so it earns no install advice
+    /// (the same Absent-only rule the per-harness lines follow). The colon
+    /// that introduces that list is always kept.
+    /// </summary>
+    private static string AggregateHeader(string claim, bool anyConfirmedAbsent) =>
+        anyConfirmedAbsent ? $"{claim}. Install one and re-run:" : $"{claim}:";
 
     /// <summary>
     /// The per-harness lines under the aggregate no-harness messages: an

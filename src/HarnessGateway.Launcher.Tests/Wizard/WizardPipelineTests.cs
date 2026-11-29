@@ -122,7 +122,8 @@ public class WizardPipelineTests
             await Assert.That(result).IsNull();
             await Assert.That(console.Prompts).IsEmpty();
             await Assert.That(console.ErrorMessages).IsNotEmpty();
-            await Assert.That(console.ErrorMessages[0]).Contains("No agent harness is installed");
+            await Assert.That(console.ErrorMessages[0])
+                .Contains("No agent harness is installed on this machine. Install one and re-run:");
             await Assert.That(console.ErrorMessages.Any(m => m.Contains("<install hint for AgentA>"))).IsTrue();
             await Assert.That(console.ErrorMessages.Any(m => m.Contains("<install hint for AgentB>"))).IsTrue();
         }
@@ -156,6 +157,12 @@ public class WizardPipelineTests
                 .Contains("No agent harness could be confirmed installed");
             await Assert.That(console.ErrorMessages[0])
                 .DoesNotContain("No agent harness is installed");
+            // Absent-only rule on the header too: nothing was confirmed
+            // absent, so no message may carry install advice - the claim
+            // alone, followed by the cause lines, is all this run earned.
+            await Assert.That(
+                    console.ErrorMessages.Any(m => m.Contains("Install one and re-run")))
+                .IsFalse();
             // Absent-only rule: a probe that could not run reports its cause
             // and never an install hint the run did not establish a need for.
             await Assert.That(
@@ -168,6 +175,43 @@ public class WizardPipelineTests
                     console.ErrorMessages.Any(m => m.Contains("Could not check whether AgentA is installed")))
                 .IsTrue();
             await Assert.That(console.ErrorMessages.Any(m => m.Contains("probe blew up"))).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task RunAsync_no_harness_confirmed_keeps_advice_when_another_probe_found_nothing()
+    {
+        // The mixed case: the failed probe weakens the claim ("could be
+        // confirmed"), but a sibling probe did confirm absence - so the
+        // header still earns the install instruction its list introduces,
+        // and only the failed probe withholds its hint.
+        (string tempDir, SettingsStore store, FakeSecureKeyStore keyStore) = WizardTestHelper.CreateTestEnvironment();
+        try
+        {
+            TestConsole console = new TestConsole();
+            IHarnessAdapter absent = WizardTestHelper.CreateTestAdapter(
+                "AgentA", availability: AvailabilityResult.Absent);
+            IHarnessAdapter checkFailed = WizardTestHelper.CreateTestAdapter(
+                "AgentB", availability: AvailabilityResult.Unknown("probe blew up"));
+            WizardPipeline pipeline = new WizardPipeline(console, [absent, checkFailed], store, keyStore);
+
+            WizardResult? result = await pipeline.RunAsync();
+
+            await Assert.That(result).IsNull();
+            await Assert.That(console.Prompts).IsEmpty();
+            await Assert.That(console.ErrorMessages[0])
+                .Contains("No agent harness could be confirmed installed on this machine. Install one and re-run:");
+            await Assert.That(console.ErrorMessages.Any(m => m.Contains("<install hint for AgentA>"))).IsTrue();
+            await Assert.That(
+                    console.ErrorMessages.Any(m => m.Contains("<install hint for AgentB>")))
+                .IsFalse();
+            await Assert.That(
+                    console.ErrorMessages.Any(m => m.Contains("Could not check whether AgentB is installed")))
+                .IsTrue();
         }
         finally
         {
@@ -278,7 +322,7 @@ public class WizardPipelineTests
             await Assert.That(console.Prompts).IsEmpty();
             await Assert.That(console.ErrorMessages).IsNotEmpty();
             await Assert.That(console.ErrorMessages[0])
-                .Contains("No installed agent harness supports the anthropic protocol");
+                .Contains("No installed agent harness supports the anthropic protocol. Install one and re-run:");
             await Assert.That(console.ErrorMessages.Any(m => m.Contains("<install hint for AnthropicCapable>")))
                 .IsTrue();
         }
@@ -316,6 +360,12 @@ public class WizardPipelineTests
                 .Contains("No agent harness could be confirmed as supporting the anthropic protocol");
             await Assert.That(console.ErrorMessages[0])
                 .DoesNotContain("No installed agent harness supports");
+            // Header follows the Absent-only rule as well: the only capable
+            // probe failed, so nothing was confirmed absent and no message
+            // may advise an install.
+            await Assert.That(
+                    console.ErrorMessages.Any(m => m.Contains("Install one and re-run")))
+                .IsFalse();
             // Absent-only rule: the failed probe on the only capable harness
             // reports its cause instead of an install hint.
             await Assert.That(
@@ -361,6 +411,10 @@ public class WizardPipelineTests
 
             await Assert.That(result).IsNull();
             await Assert.That(console.Prompts).IsEmpty();
+            // The capable Absent probe keeps the header's install clause even
+            // though its sibling's check failed.
+            await Assert.That(console.ErrorMessages[0])
+                .Contains("No agent harness could be confirmed as supporting the anthropic protocol. Install one and re-run:");
             await Assert.That(
                     console.ErrorMessages.Any(m => m.Contains("<install hint for AbsentCapable>")))
                 .IsTrue();
