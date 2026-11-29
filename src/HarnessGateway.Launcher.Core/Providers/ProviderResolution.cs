@@ -25,7 +25,7 @@ public static class ProviderResolution
     /// exists and the flag pair is complete - the keyless ad-hoc case. The
     /// unlisted-model guard applies here: a named effective model outside a
     /// non-empty models array is refused (exit 3 upstream), unless it is a
-    /// qualified <c>provider/model</c> reference whose bare name is listed -
+    /// qualified <c>provider/model</c> reference whose model part is listed -
     /// that reference resolves to the listed entry and keeps its overrides.
     /// </summary>
     public static ProviderResolutionResult Resolve(
@@ -229,13 +229,17 @@ public static class ProviderResolution
 
     /// <summary>
     /// Matches an effective model against the entry's saved list: the
-    /// reference itself first, then - for a qualified <c>prefix/name</c>
-    /// reference - its bare-name part, so the reference the ambiguity refusal
-    /// recommends re-running with resolves to the same saved entry and keeps
-    /// that entry's endpoint and protocol overrides. The prefix is a
-    /// harness-side provider identifier, not a saved entry name, so only the
-    /// bare name is matched; a reference whose bare name is not listed is
-    /// refused like any unlisted model.
+    /// reference itself first, then - for a qualified
+    /// <c>prefix/modelId</c> reference - the complete model ID after the
+    /// first slash, so the reference the ambiguity refusal recommends
+    /// re-running with resolves to the same saved entry and keeps that
+    /// entry's endpoint and protocol overrides. The prefix is a
+    /// harness-side provider identifier, never slash-containing itself,
+    /// while model IDs often are (<c>vendor/model-x</c>): splitting at
+    /// the first slash keeps the whole model ID intact, where a
+    /// last-slash split would look for <c>model-x</c> and either miss
+    /// the saved entry or select the wrong one. A reference whose model
+    /// ID is not listed is refused like any unlisted model.
     /// </summary>
     private static ModelEntry? FindListedModel(Provider entry, string effectiveModel)
     {
@@ -246,15 +250,15 @@ public static class ProviderResolution
             return direct;
         }
 
-        int separator = effectiveModel.LastIndexOf('/');
-        if (separator < 0)
+        int separator = effectiveModel.IndexOf('/');
+        if (separator <= 0)
         {
             return null;
         }
 
-        string bareName = effectiveModel[(separator + 1)..];
+        string modelId = effectiveModel[(separator + 1)..];
         return entry.Models.FirstOrDefault(m =>
-            string.Equals(m.Name, bareName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(m.Name, modelId, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string UnknownNameMessage(LauncherSettings settings, string name)

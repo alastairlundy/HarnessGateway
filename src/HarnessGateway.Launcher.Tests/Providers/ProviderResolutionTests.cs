@@ -415,6 +415,78 @@ public class ProviderResolutionTests
     }
 
     [Test]
+    public async Task Resolve_qualified_reference_resolves_to_a_slashed_model_entry_and_its_overrides()
+    {
+        // The ambiguity refusal recommends openrouter/vendor/model-x when
+        // vendor/model-x is a catalog model ID. The saved entry is the
+        // complete ID, so the rerun must resolve through the whole model
+        // part after the provider prefix, not the segment after the last
+        // slash (which would look for model-x and refuse).
+        LauncherSettings settings = SettingsWith(
+            "primary",
+            Entry(
+                "primary",
+                uri: "https://api.example.com/v1",
+                defaultModel: "vendor/model-x",
+                models:
+                [
+                    Model("vendor/model-x", ProtocolKind.Anthropic, new Uri("https://per-model.example/v1")),
+                ]));
+
+        ProviderResolutionResult result = ProviderResolution.Resolve(
+            settings, "primary", null, null, "openrouter/vendor/model-x");
+
+        LaunchResolution.ProviderCase providerCase = CaseOf(result);
+        await Assert.That(providerCase.Model).IsEqualTo("openrouter/vendor/model-x");
+        await Assert.That(providerCase.Protocol).IsEqualTo(ProtocolKind.Anthropic);
+        await Assert.That(providerCase.BaseUri).IsEqualTo(new Uri("https://per-model.example/v1"));
+    }
+
+    [Test]
+    public async Task Resolve_qualified_reference_selects_the_complete_model_id_not_the_last_segment()
+    {
+        // Both a model-x and a vendor/model-x entry exist: the reference
+        // names the complete ID after the prefix, so vendor/model-x's
+        // overrides win. Matching only the last segment would silently
+        // select model-x's entry instead.
+        LauncherSettings settings = SettingsWith(
+            "primary",
+            Entry(
+                "primary",
+                defaultModel: "vendor/model-x",
+                models:
+                [
+                    Model("model-x", ProtocolKind.OpenAiResponses),
+                    Model("vendor/model-x", ProtocolKind.Anthropic),
+                ]));
+
+        ProviderResolutionResult result = ProviderResolution.Resolve(
+            settings, "primary", null, null, "openrouter/vendor/model-x");
+
+        LaunchResolution.ProviderCase providerCase = CaseOf(result);
+        await Assert.That(providerCase.Model).IsEqualTo("openrouter/vendor/model-x");
+        await Assert.That(providerCase.Protocol).IsEqualTo(ProtocolKind.Anthropic);
+    }
+
+    [Test]
+    public async Task Resolve_qualified_reference_does_not_fall_back_to_the_last_segment()
+    {
+        // Only model-x is saved: the reference names vendor/model-x, which
+        // the list does not hold, so it stays refused - the last-segment
+        // fallback a last-slash split would take is the bug being pinned.
+        LauncherSettings settings = SettingsWith(
+            "primary",
+            Entry("primary", defaultModel: "model-x", models: [Model("model-x")]));
+
+        ProviderResolutionResult result = ProviderResolution.Resolve(
+            settings, "primary", null, null, "openrouter/vendor/model-x");
+
+        ProviderResolutionResult.Failed failed = (ProviderResolutionResult.Failed)result;
+        await Assert.That(failed.Failure).IsEqualTo(ProviderResolutionFailure.UnlistedModel);
+        await Assert.That(failed.Message).Contains("'openrouter/vendor/model-x'");
+    }
+
+    [Test]
     public async Task Resolve_qualified_reference_with_an_unlisted_bare_name_is_still_refused()
     {
         LauncherSettings settings = SettingsWith(
