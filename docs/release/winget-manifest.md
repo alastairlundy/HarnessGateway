@@ -25,7 +25,7 @@ See [Token posture](#token-posture) for why the token must be classic and the ru
 
 ## Per-release steps
 
-Release notes are written by hand — generated changelogs are disabled. Before dispatching `Publish release`, create and push the tag and open the draft yourself:
+Release notes are written by hand; generated changelogs are disabled. Before dispatching `Publish release`, create and push the tag and open the draft yourself:
 
 ```bash
 git tag 0.1.0 <HEAD-sha>

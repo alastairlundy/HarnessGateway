@@ -7,7 +7,7 @@ This policy is adapted from [StreamLink's SECURITY POLICY](https://github.com/st
 To report a vulnerability privately, use the **GitHub Private Vulnerability Reporting** feature. To do this navigate to the **Security** tab on this repository, select **Advisories**, and click on **Report a vulnerability**. This creates a private draft vulnerability where you can collaborate with the maintainers. 
 
 ## How to report a vulnerability
-To keep triage efficient and to ensure maintainer time is focused on fixing actionable vulnerabilities, all reports must adhere to the following criteria:
+To keep triage efficient and to ensure maintainer time is focused on fixing actionable vulnerabilities, all reports must meet the following criteria:
 
 1. **Proof-of-concept required**  
    Reports containing output from static analysis tools, security scanners, or automated LLMs / AI models will be closed without action unless accompanied by a working, human-verified proof-of-concept demonstrating real-world impact.
@@ -32,7 +32,7 @@ Please focus on the following details:
 6. Optionally, any proposed mitigations or patches you've developed yourself
 
 ## Disclosure Policy
-The maintainers kindly ask reporters to adhere to responsible disclosure guidelines and keep details private until the advisory details have been published and a public patch is released.
+The maintainers ask reporters to follow responsible disclosure guidelines and keep details private until the advisory details have been published and a public patch is released.
 
 When a valid report is received:
 * Maintainers will confirm the issue and determine affected versions
@@ -43,7 +43,7 @@ When a valid report is received:
 Patches for accepted vulnerabilities will only be created for currently supported versions. In rare cases the maintainers may, at their sole discretion, decide to release patches for no longer supported versions in addition to currently supported versions.
 
 ### Currently Supported Versions
-Versions that are currently supported with Bug Fixes and/or Security Fixes are displayed in the table below.
+The table below lists the versions currently supported with bug fixes and/or security fixes.
 
 | Version series | Support Status | End of Security Fixes |
 |-|-|-|

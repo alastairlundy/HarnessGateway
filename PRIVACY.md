@@ -4,9 +4,9 @@
 
 The law of England and Wales applies to this policy. The maintainers are based in the United Kingdom, and UK GDPR and the Data Protection Act 2018 apply to us.
 
-This policy covers the `harnessgateway` program — the launcher distributed from this repository's releases, the MSI installers, and WinGet — and the contact channels listed in [Contact](#contact). It does not cover the harnesses we support (which may have their own privacy policies), the operator of any endpoint you configure, or the GitHub Releases and WinGet distribution services themselves. Your use of GitHub Releases and WinGet is subject to their respective privacy policies.
+This policy covers the `harnessgateway` program: the launcher distributed from this repository's releases, the MSI installers, and WinGet. It also covers the contact channels listed in [Contact](#contact). It does not cover the harnesses we support (which may have their own privacy policies), the operator of any endpoint you configure, or the GitHub Releases and WinGet distribution services themselves. Your use of GitHub Releases and WinGet is subject to their respective privacy policies.
 
-In this policy, "we", "us" and "our" mean the maintainers of HarnessGateway (Alastair Lundy).
+In this policy, "we", "us", and "our" mean the maintainers of HarnessGateway (Alastair Lundy).
 
 ## Data the program stores and sends
 
@@ -31,7 +31,7 @@ A settings file from an older build that held API keys in plaintext is migrated 
 
 We retain the emails you send to `harnessgateway@alastair.mozmail.com`: your email address, the message content, and anything else you choose to include. For that email data the controller is the maintainers of HarnessGateway (Alastair Lundy); our contact details are in [Contact](#contact). This is the only information we retain about you, and you can exercise your rights over it (see [Your rights](#your-rights)).
 
-Discussions you open in this repository are held by GitHub, which is the controller for them: its privacy policy governs the account identifier, the message content and the public visibility of a Discussion. We do not determine how GitHub stores or retains them. To exercise rights over Discussion data, contact GitHub; see [Your rights](#your-rights).
+Discussions you open in this repository are held by GitHub, which is the controller for them: its privacy policy governs the account identifier, the message content, and the public visibility of a Discussion. We do not determine how GitHub stores or retains them. To exercise rights over Discussion data, contact GitHub; see [Your rights](#your-rights).
 
 | What | Where it is held | Who is the controller | Retention |
 |---|---|---|---|
@@ -56,11 +56,11 @@ The interactive wizard's model step makes one `GET` request to the endpoint you 
 
 ### Handoff to the harness
 
-The program never talks to a model endpoint during a launch. It starts the harness you named. The harness then sends its own requests to the endpoint you configured, carrying the API key — either the key you saved on a provider entry or a key you typed into the wizard for that session. The program passes that key to the harness process as an environment variable on the child process. For the `codex` harness (OpenAI's Codex CLI) it also writes a `model_providers.harnessgateway` block to your `config.toml` that points at that environment variable.
+The program never talks to a model endpoint during a launch. It starts the harness you named. The harness then sends its own requests to the endpoint you configured, carrying the API key, either the key you saved on a provider entry or a key you typed into the wizard for that session. The program passes that key to the harness process as an environment variable on the child process. For the `codex` harness (OpenAI's Codex CLI) it also writes a `model_providers.harnessgateway` block to your `config.toml` that points at that environment variable.
 
 ### International transfers
 
-Two kinds of transfer can leave the UK. The update check sends your IP address to GitHub in the United States. The model-list fetch and your harness's requests go to the operator of the endpoint you configured, which may be in any country. These requests originate on your device and are received directly by GitHub or by that operator. We are not the exporter: we do not transfer, receive or retain any of that data. Each recipient is the controller for what it receives and determines its own transfer safeguards and retention period.
+Two kinds of transfer can leave the UK. The update check sends your IP address to GitHub in the United States. The model-list fetch and your harness's requests go to the operator of the endpoint you configured, which may be in any country. These requests originate on your device and are received directly by GitHub or by that operator. We are not the exporter: we do not transfer, receive, or retain any of that data. Each recipient is the controller for what it receives and determines its own transfer safeguards and retention period.
 
 For transfers from the UK, the applicable safeguards include the UK Extension to the EU–U.S. Data Privacy Framework (the UK–US data bridge) where the US recipient is certified under it, or the International Data Transfer Agreement (IDTA) or the International Data Transfer Addendum to the EU Commission's Standard Contractual Clauses (SCCs) where they apply. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement) for GitHub's own transfer terms, the [ICO's international transfers guidance](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/international-transfers/) for the IDTA and Addendum and how to obtain a copy of the safeguards, the [ICO's data bridge guidance](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/international-transfers/adequacy-regulations/how-does-the-uk-extension-to-the-eu-us-data-privacy-framework-work/) for the UK Extension, and the [Data Privacy Framework list](https://www.dataprivacyframework.gov/Program-Overview) for certification status. We do not control those recipients' retention periods. Check your endpoint operator's policy before configuring it.
 
@@ -94,28 +94,28 @@ The processing described in this policy falls into these categories:
 
 | Activity | Who is the controller | Legal basis |
 |---|---|---|
-| Storing settings and keys locally on your device | The maintainers are not a controller; the data stays on your device | No basis is needed from us — we don't process it |
+| Storing settings and keys locally on your device | The maintainers are not a controller; the data stays on your device | No basis is needed from us; we don't process it |
 | `harnessgateway update check` sending your IP address and headers to GitHub | GitHub | The check runs only when you run the command. We neither receive nor retain anything from it. GitHub's own basis and privacy policy govern what it does |
 | The wizard's model-list fetch and the harness's requests to your endpoint | The operator of the endpoint you configured | Your agreement with that operator, and their privacy policy. We receive nothing from it |
-| Emails you send to `harnessgateway@alastair.mozmail.com` | The maintainers of HarnessGateway (Alastair Lundy) | **Legitimate interests** — responding to your enquiry, record keeping, and spam prevention |
+| Emails you send to `harnessgateway@alastair.mozmail.com` | The maintainers of HarnessGateway (Alastair Lundy) | **Legitimate interests**: responding to your enquiry, record keeping, and spam prevention |
 | GitHub Discussions you open | GitHub | GitHub's own legal basis and privacy policy govern it; we are not the controller |
 
 If a future release adds an automatic update check, we will state the legal basis and your right to object before it ships.
 
 ## Your rights
 
-Because we retain no information about you from the program itself, there is nothing for us to access, correct, delete, or export in relation to your use of it. For information the program stores or modifies on your device, we cannot delete it — only you can (see [How long we retain it](#how-long-we-retain-it)). You can stop using the program at any time.
+Because we retain no information about you from the program itself, there is nothing for us to access, correct, delete, or export in relation to your use of it. For information the program stores or modifies on your device, we cannot delete it; only you can (see [How long we retain it](#how-long-we-retain-it)). You can stop using the program at any time.
 
 For the emails you send us, we are the controller and you can exercise these rights:
 
-- Your right of access — you have the right to a copy of the data we retain about you
-- Your right to rectification — you have the right to ask us to correct inaccurate data
-- Your right to erasure — you have the right to ask us to delete the data we retain on you
-- Your right to restriction of processing — you have the right to ask us to limit how we use your personal information
-- Your right to data portability — you have the right to receive the data you gave us in a portable format
-- Your right to object to processing — you have the right to object to our processing based on legitimate interests
-- Your right to withdraw consent — where we rely on consent, you can withdraw it at any time
-- Your right to lodge a complaint — you have the right to complain to the Information Commissioner's Office (ICO), the UK supervisory authority, at https://ico.org.uk/make-a-complaint/
+- Your right of access: you have the right to a copy of the data we retain about you
+- Your right to rectification: you have the right to ask us to correct inaccurate data
+- Your right to erasure: you have the right to ask us to delete the data we retain on you
+- Your right to restriction of processing: you have the right to ask us to limit how we use your personal information
+- Your right to data portability: you have the right to receive the data you gave us in a portable format
+- Your right to object to processing: you have the right to object to our processing based on legitimate interests
+- Your right to withdraw consent: where we rely on consent, you can withdraw it at any time
+- Your right to lodge a complaint: you have the right to complain to the Information Commissioner's Office (ICO), the UK supervisory authority, at https://ico.org.uk/make-a-complaint/
 
 To exercise any of these rights, email us at harnessgateway@alastair.mozmail.com.
 
@@ -123,13 +123,13 @@ For Discussions you open in this repository, GitHub is the controller. To exerci
 
 For the data an AI inference service holds about you, contact the operator of the endpoint you configured to ask about exercising your rights under data protection law or their privacy policy. Examples of such rights may include:
 
-- Your right of access — you have the right to a copy of the data it stores about you
-- Your right to erasure — you have the right to ask the AI inference provider to delete the data it holds on you
-- Your right to object to processing — you have the right to object to the processing of your data
-- Your right to restriction of processing — you have the right to ask the provider to limit how they can use your personal information
-- Your right to withdraw consent — you have the right to withdraw your consent to the use of the AI inference service at any time
+- Your right of access: you have the right to a copy of the data it stores about you
+- Your right to erasure: you have the right to ask the AI inference provider to delete the data it holds on you
+- Your right to object to processing: you have the right to object to the processing of your data
+- Your right to restriction of processing: you have the right to ask the provider to limit how they can use your personal information
+- Your right to withdraw consent: you have the right to withdraw your consent to the use of the AI inference service at any time
 
-Which laws apply to a provider depends on where that provider is established and whether it offers services to, or monitors, people in the UK or EU — not solely on where you live. For details on how to exercise your rights with your AI provider, view that provider's privacy policy.
+Which laws apply to a provider depends on where that provider is established and whether it offers services to, or monitors, people in the UK or EU, not solely on where you live. For details on how to exercise your rights with your AI provider, view that provider's privacy policy.
 
 To the extent that a harness has a Privacy Policy or is governed by one, you can ask the relevant controller about exercising your rights.
 

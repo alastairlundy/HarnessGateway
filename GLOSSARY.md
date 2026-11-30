@@ -2,7 +2,7 @@
 
 ## Configuration action
 
-A step the launcher performs to make a harness use a chosen provider: passing CLI flags or writing a harness config file. Harness environment variables are not configuration actions — they ride the spawned process plan and never mutate the launcher's own environment.
+A step the launcher performs to make a harness use a chosen provider: passing CLI flags or writing a harness config file. Harness environment variables are not configuration actions; they apply only to the spawned process and never mutate the launcher's own environment.
 
 ## Configuration surface
 

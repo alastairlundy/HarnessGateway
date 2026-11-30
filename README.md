@@ -12,7 +12,7 @@
 HarnessGateway is a command-line launcher for agent harnesses. Point it at an
 OpenAI- or Anthropic-compatible endpoint, name the harness to run, and it
 starts that harness against your endpoint. Credentials live outside the
-settings file — in your OS credential store on macOS and Linux, and in a
+settings file: in your OS credential store on macOS and Linux, and in a
 DPAPI-encrypted file on Windows. See [PRIVACY.md](PRIVACY.md) for the project's
 privacy policy.
 
@@ -305,10 +305,10 @@ point `CODEX_HOME` elsewhere.
 
 An interactive `codex` launch also runs `codex app-server daemon stop`
 before the TUI starts. Codex's TUI is a client of a shared app-server
-daemon: when one is already running - started by any earlier codex session -
+daemon. When one is already running - started by any earlier codex session -
 it attaches to that instead of starting its own, and a daemon keeps the
-environment it was spawned with, so the API key this launch passes to its
-child never reaches it and every request fails with
+environment it was spawned with. The API key this launch passes to its
+child never reaches the daemon, so every request fails with
 `Missing environment variable: HARNESSGATEWAY_API_KEY`. Stopping the shared
 daemon makes the TUI start a fresh one that inherits this launch's
 environment. A `-p`/`--print` launch skips the step, because `codex exec`
@@ -619,10 +619,10 @@ The endpoint is the base URL the harness talks to, and the conventions differ
 by protocol:
 
 - **OpenAI-style** (`openai-chat`, `openai-responses`; `codex`, `copilot`,
-  `opencode`): include `/v1` — `https://api.example.com/v1`. These harnesses
+  `opencode`): include `/v1`, as in `https://api.example.com/v1`. These harnesses
   append request paths such as `/chat/completions` to the base themselves.
-- **Anthropic** (`anthropic`; `claude-code`): omit `/v1` —
-  `https://api.example.com`. Claude Code appends `/v1/messages` to
+- **Anthropic** (`anthropic`; `claude-code`): omit `/v1`,
+  as in `https://api.example.com`. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL` itself, so a base that already ends in `/v1` requests
   `.../v1/v1/messages`.
 
@@ -633,7 +633,7 @@ endpoint prompt prints the hint matching the protocol you pick, so this is
 guided at input time rather than corrected afterwards.
 
 The wizard's model step appends `/models` to the configured path for its
-model-list request, keeping your path and query intact
+model-list request and keeps your path and query intact
 (`https://api.example.com/v1?key=...` fetches `/v1/models?key=...`); a base
 with no path fetches `/v1/models`.
 

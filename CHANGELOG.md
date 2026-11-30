@@ -2,7 +2,7 @@
 
 All notable changes to HarnessGateway are documented in this file.
 
-The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and version headings follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) in release-tag form (`0.1.0`). The heading matches the git tag the publish workflow asserts against the project's pinned version. Nothing enforces this format automatically. Release notes are written by hand when the maintainer creates the draft release, and the same curation writes the matching entry below, so the GitHub release page and this file cannot drift apart. Generated changelogs are not used.
+The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and version headings follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) in release-tag form (`0.1.0`). The heading matches the git tag the publish workflow asserts against the project's pinned version. Nothing enforces this format automatically. Release notes are written by hand when the maintainer creates the draft release, and the same curation writes the matching entry below. The GitHub release page and this file therefore cannot drift apart. Generated changelogs are not used.
 
 ## [0.1.2] - Unreleased
 
@@ -19,7 +19,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   missing `which`) used to collapse into "not installed", so an installed
   harness could be refused with an install instruction it did not need and
   annotated `(not installed)` in the wizard's list. A failed check now
-  refuses with what actually went wrong - harness, cause and detection
+  refuses with what actually went wrong - harness, cause, and detection
   command - and carries no install hint at all; the wizard annotates it
   `(check failed)` instead.
 - Where a harness is reported as not installed, the message now carries the
@@ -32,11 +32,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - An interactive `codex` launch now stops codex's shared app-server daemon
   before the TUI starts. The TUI attaches to an already-running daemon, whose
   environment is fixed when it spawns, so the launch's API key never reached
-  it: every request failed with `Missing environment variable:
+  it. Every request failed with `Missing environment variable:
   HARNESSGATEWAY_API_KEY` while the identical `-p`/`--print` launch worked.
   The TUI now starts a fresh daemon that inherits the launch's environment.
-- Interactive TUI launches no longer paint into a hidden console on Windows:
-  the child now shares the launcher's own console window, so Claude Code and
+- Interactive TUI launches no longer paint into a hidden console on Windows.
+  The child now shares the launcher's own console window, so Claude Code and
   other TUIs render where the user can see them instead of leaving a bare
   caret. Shell execution stays off, so the launch's environment variables
   (base URLs and keys) still reach the child.
@@ -58,7 +58,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   upstream in CliInvoke, which pinned every child to CPUs 0-15 from its
   start hook, so a child that exited first made that call fail. CliInvoke
   3.2.0 treats a setter failure during the exit transition as benign, and
-  the dependency is bumped to it - which also clears the intermittent
+  the dependency is bumped to it. That bump also clears the intermittent
   Windows CI flake the same cause produced in the test suite.
 
 [0.1.2]: https://github.com/alastairlundy/HarnessGateway/compare/0.1.1...HEAD
