@@ -275,6 +275,56 @@ new FakeTerminalProbe(),
         }
     }
 
+    [Test]
+    public async Task Invoke_reasoning_option_reaches_the_launch_request()
+    {
+        // The parsed level must survive the command action and the
+        // orchestrator's request building: the adapter sees it on the
+        // resolved launch the flow hands it.
+        FakeHarnessAdapter adapter = new("TestAgent");
+        (RootCommand root, _, string tempDir) = CreateRoot(adapter);
+        try
+        {
+            (int exitCode, string _) = await ConsoleErrorCapture.RunAsync(() =>
+                root.Parse("launch TestAgent -r high " +
+                           "--endpoint https://api.example.com/v1 --protocol openai-chat")
+                    .InvokeAsync());
+
+            await Assert.That(exitCode).IsEqualTo(0);
+            await Assert.That(adapter.LastRequest).IsNotNull();
+            await Assert.That(adapter.LastRequest.ReasoningLevel).IsEqualTo("high");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Invoke_empty_reasoning_option_is_refused_by_the_flow()
+    {
+        // An empty value parses: refusal belongs to the flow's validator,
+        // which reaches it only if the CLI carried the value into the request.
+        FakeHarnessAdapter adapter = new("TestAgent");
+        (RootCommand root, _, string tempDir) = CreateRoot(adapter);
+        try
+        {
+            (int exitCode, string errorOutput) = await ConsoleErrorCapture.RunAsync(() =>
+                root.Parse([
+                    "launch", "TestAgent", "--reasoning", "",
+                    "--endpoint", "https://api.example.com/v1", "--protocol", "openai-chat"
+                ]).InvokeAsync());
+
+            await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.UnknownAgent);
+            await Assert.That(errorOutput).Contains("the reasoning level is empty");
+            await Assert.That(adapter.LastRequest).IsNull();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
     private sealed class FakeHarnessAdapter : IHarnessAdapter
     {
         public HarnessMetadata Metadata { get; }
