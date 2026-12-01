@@ -1,6 +1,6 @@
-# Out of scope — standing refusals
+# Out of scope: standing refusals
 
-Proposed, considered, and deliberately rejected behaviors for the `harnessgateway` launcher. Do not re-propose any of these without a new decision — each was a considered rejection, not an oversight. (The dated decisions behind them are preserved in git history; this file preserves the refusals, not the process.)
+Proposed, considered, and deliberately rejected behaviors for the `harnessgateway` launcher. Do not re-propose any of these without a new decision; each was a considered rejection, not an oversight. (The dated decisions behind them are preserved in git history; this file preserves the refusals, not the process.)
 
 ## Credentials
 
@@ -11,16 +11,16 @@ Proposed, considered, and deliberately rejected behaviors for the `harnessgatewa
 
 - **Settings-tracked persistence** (remembering which writes to keep in the settings file instead of marking the backups). Persistence uses backup markers that self-heal skips for `--persist config` writes; settings-tracked state was rejected for atomicity, locality, and settings-independence.
 - **Hand-edited settings files as a supported workflow.** Provider entries are managed by the top-level `provider add|list|remove` verbs and the credential verbs `provider set-key|clear-key`, which route keys into the platform credential store instead of plaintext JSON; a hand edit that dangles the `defaultProvider` pointer is an error pointing at `config set defaultProvider`.
-- **Auto-promotion or first-entry fallback when the default pointer dangles.** Launches read the default pointer strictly — no inference, no silent fallback.
+- **Auto-promotion or first-entry fallback when the default pointer dangles.** Launches read the default pointer strictly: no inference, no silent fallback.
 
 ## Launch
 
-- **Endpoint probing — unimplemented, not refused (November 2026).** Probing is no longer a standing refusal; nothing probes an endpoint today, so the launcher's only guidance is at input time (the wizard's per-protocol endpoint hint). Implementing a probe is a separate explicit design decision: where it runs, whether it warns or auto-configures, and its effect on the exit-code contract must all be decided first. The declared-protocol requirement and the `--endpoint`/`--protocol` pairing rule remain in force until then.
-- **Launcher-owned environment mutation** for harness configuration (snapshotting/restoring the launcher process's own environment). Harness env-var configuration rides the spawned process plan only; nothing in the launcher process is ever mutated, so there is nothing to restore.
+- **Endpoint probing is unimplemented, not refused (November 2026).** Probing is no longer a standing refusal; nothing probes an endpoint today, so the launcher's only guidance is at input time (the wizard's per-protocol endpoint hint). Implementing a probe is a separate explicit design decision: where it runs, whether it warns or auto-configures, and its effect on the exit-code contract must all be decided first. The declared-protocol requirement and the `--endpoint`/`--protocol` pairing rule remain in force until then.
+- **Launcher-owned environment mutation** for harness configuration (snapshotting/restoring the launcher process's own environment). Harness env-var configuration applies to the spawned process only; nothing in the launcher process is ever mutated, so there is nothing to restore.
 
 ## Adapters
 
-- **Derived or adoptable Codex provider ids.** The launcher writes exactly `[model_providers.harnessgateway]`. Per-provider derived ids accumulate launcher blocks in user config and complicate restore; "adopting" (overwriting) a user-authored provider block is precisely the lasting damage the launcher exists to avoid. A pre-existing block with the reserved id refuses the launch before any write.
+- **Derived or adoptable Codex provider ids.** The launcher writes exactly `[model_providers.harnessgateway]`. Per-provider derived ids accumulate launcher blocks in user config and complicate restore; "adopting" (overwriting) a user-authored provider block is the lasting damage the launcher exists to avoid. A pre-existing block with the reserved id refuses the launch before any write.
 
 ## CLI surface
 
@@ -32,7 +32,7 @@ Proposed, considered, and deliberately rejected behaviors for the `harnessgatewa
 
 ## Wizard
 
-- **A settings-writing wizard.** The wizard never writes settings — it bootstraps a working launch for the current invocation only. Defaults are saved exclusively through `config` verbs or explicit `--persist` flags on non-interactive launches.
+- **A settings-writing wizard.** The wizard never writes settings; it bootstraps a working launch for the current invocation only. Defaults are saved exclusively through `config` verbs or explicit `--persist` flags on non-interactive launches.
 
 ## Testing
 
@@ -43,7 +43,7 @@ Proposed, considered, and deliberately rejected behaviors for the `harnessgatewa
 
 - **NuGet/dotnet-tool distribution.** A standing refusal. `.nupkg` output and NuGet publishing are explicitly disabled in `dotnet-releaser.toml`. Releases ship per-OS `harnessgateway-<rid>` archives (zip on Windows, tar.gz elsewhere) plus `.deb` and `.rpm` packages for the Linux RIDs.
 - **Package signing.** `.deb`/`.rpm` ship unsigned. Signing is refused, not deferred, so no GPG or other signing key material exists in the pipeline and installers warn about the missing signature. Reintroducing signing is a new decision that must also state its key-management and secrets posture.
-- **Third-party repository writes — WinGet manifest PRs are the one exception.** The release process may create or update manifest pull requests (PRs) to `microsoft/winget-pkgs`, and that is the only third-party write permitted anywhere in the pipeline. Installer binaries stay hosted on this repository's releases; every other third-party write stays refused.
-- **Homebrew and Scoop channels.** Explicitly disabled in `dotnet-releaser.toml`, including Homebrew's auto-tap-repository creation. No release step may create or write to any GitHub repository other than this one — the WinGet manifest PR carve-out above is the sole exception. macOS users install from tar.gz and Windows users from the MSI or zip. Adding any package-manager channel later is a new decision that must state its repository-ownership and permission model.
+- **Third-party repository writes: WinGet manifest PRs are the one exception.** The release process may create or update manifest pull requests (PRs) to `microsoft/winget-pkgs`, and that is the only third-party write permitted anywhere in the pipeline. Installer binaries stay hosted on this repository's releases; every other third-party write stays refused.
+- **Homebrew and Scoop channels.** Explicitly disabled in `dotnet-releaser.toml`, including Homebrew's auto-tap-repository creation. No release step may create or write to any GitHub repository other than this one; the WinGet manifest PR carve-out above is the sole exception. macOS users install from tar.gz and Windows users from the MSI or zip. Adding any package-manager channel later is a new decision that must state its repository-ownership and permission model.
 - **Coveralls / code-coverage upload.** Not configured. The pipeline includes no coverage reporting service, and the CI gate runs no coverage tooling.
 - **A separately published adapters package.** Adapters stay inside the Core project until community-authored harnesses arrive; the descriptor-based adapter option remains open for that future.

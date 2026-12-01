@@ -1,8 +1,8 @@
 # Contributing to HarnessGateway
 
-Thanks for taking the time to contribute. This guide is for code contributors. It gets you from a fresh clone to a pull request that is ready for review. If you only want to report a problem or suggest an improvement, use the issue templates. They ask for exactly the information we need.
+Thanks for taking the time to contribute. This guide is for code contributors. It gets you from a fresh clone to a pull request that is ready for review. If you only want to report a problem or suggest an improvement, use the [issue templates](https://github.com/alastairlundy/HarnessGateway/issues/new).
 
-Two documents own this repository's conventions. This guide links to them instead of repeating them, so the conventions can only drift in one file:
+Two documents dictate this repository's conventions. This guide links to them instead of repeating them, so the conventions can only drift in one file:
 
 - [`AGENTS.md`](AGENTS.md) covers codebase structure, architecture, style rules, test gotchas, and the commands the maintainers actually run.
 - [`docs/agents/out-of-scope.md`](docs/agents/out-of-scope.md) is the standing "we deliberately don't do this" list. Read it before proposing a new flag, verb, or behavior. Anything listed there needs a new decision first, not a pull request.

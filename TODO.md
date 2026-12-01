@@ -1,4 +1,4 @@
-# TODO — HarnessGateway.Launcher
+# TODO: HarnessGateway.Launcher
 
 Deferred decisions and future work. Standing "we deliberately don't do this" refusals live in `docs/agents/out-of-scope.md`.
 
@@ -7,8 +7,8 @@ Deferred decisions and future work. Standing "we deliberately don't do this" ref
 - [ ] OpenClaw adapter
 - [ ] Hermes adapter
 - [ ] Cline adapter
-- [ ] Claude Desktop app support — investigate viability
-- [ ] Codex Desktop app support — investigate viability
+- [ ] Investigate viability of Claude Desktop app support
+- [ ] Investigate viability of Codex Desktop app support
 
 Deferred out of the v1 scope; the pattern to follow is any shipped adapter (`Core/Adapters/*Adapter.cs`).
 
@@ -29,7 +29,7 @@ Deferred out of the v1 scope; the pattern to follow is any shipped adapter (`Cor
 
 ## Testing
 
-- [ ] Real-harness integration test matrix (agent-optional integration suite) — fakes-only until adapter contract drift or release-quality concerns justify it
+- [ ] Real-harness integration test matrix (agent-optional integration suite): fakes-only until adapter contract drift or release-quality concerns justify it
 
 ## Packaging and CLI identity
 

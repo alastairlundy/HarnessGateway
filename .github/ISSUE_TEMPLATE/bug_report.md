@@ -38,7 +38,7 @@ Which harness you were launching, using its token (`opencode`, `kilo`,
 `copilot`, `pi`, `codex`, `claude-code`; see the README's Harnesses table),
 and whether it is on your `PATH` (`<binary> --version`).
 
-## Backend shape
+## Provider shape
 
 Report the protocol (`openai-chat`, `openai-responses`, or `anthropic`) and
 what kind of endpoint it is (vendor API, self-hosted proxy, gateway, etc.).
