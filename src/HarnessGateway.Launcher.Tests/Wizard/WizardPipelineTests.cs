@@ -1050,7 +1050,7 @@ public class WizardPipelineTests
             await Assert.That(result.ProviderName).IsNull();
             await Assert.That(result.ApiKey).IsEqualTo("typed-key");
 
-            await Assert.That(console.Prompts.Count).IsEqualTo(7);
+            await Assert.That(console.Prompts.Count).IsEqualTo(8);
             await Assert.That(console.Prompts[0].Title).IsEqualTo("Select a harness:");
             await Assert.That(console.Prompts[1].Title).IsEqualTo("Select a provider:");
             await Assert.That(console.Prompts[2].Title).IsEqualTo("Protocol:");
@@ -1099,7 +1099,7 @@ public class WizardPipelineTests
 
             // No default backend: nothing to check at the harness step, but
             // the post-endpoint check still fires and loops back.
-            await Assert.That(console.Prompts.Count).IsEqualTo(6);
+            await Assert.That(console.Prompts.Count).IsEqualTo(7);
             await Assert.That(console.Prompts[0].Title).IsEqualTo("Select a harness:");
             await Assert.That(console.Prompts[1].Title).IsEqualTo("Protocol:");
             await Assert.That(
@@ -1107,6 +1107,7 @@ public class WizardPipelineTests
             await Assert.That(console.Prompts[3].Title).IsEqualTo("Select a harness:");
             await Assert.That(console.Prompts[4].Title).IsEqualTo("API key (will not be saved):");
             await Assert.That(console.Prompts[5].Title).IsEqualTo("Model catalog unavailable:");
+            await Assert.That(console.Prompts[6].Title).IsEqualTo("Reasoning level (optional):");
             await Assert.That(console.ErrorMessages).IsNotEmpty();
             await Assert.That(console.ErrorMessages[0]).Contains("anthropic");
             await Assert.That(
@@ -1167,11 +1168,12 @@ public class WizardPipelineTests
             WizardResult? result = await pipeline.RunAsync();
 
             await Assert.That(result).IsNotNull();
-            await Assert.That(console.Prompts.Count).IsEqualTo(4);
+            await Assert.That(console.Prompts.Count).IsEqualTo(5);
             await Assert.That(console.Prompts[0].Title).IsEqualTo("Select a harness:");
             await Assert.That(console.Prompts[1].Title).IsEqualTo("Select a provider:");
             await Assert.That(console.Prompts[2].Title).IsEqualTo("API key (will not be saved):");
             await Assert.That(console.Prompts[3].Title).IsEqualTo("Model catalog unavailable:");
+            await Assert.That(console.Prompts[4].Title).IsEqualTo("Reasoning level (optional):");
         }
         finally
         {
@@ -1441,7 +1443,7 @@ public class WizardPipelineTests
 
             // Two harness prompts and two model prompts: the mismatch looped
             // back rather than completing, and the model was re-collected.
-            await Assert.That(console.Prompts.Count).IsEqualTo(7);
+            await Assert.That(console.Prompts.Count).IsEqualTo(8);
             await Assert.That(console.Prompts[0].Title).IsEqualTo("Select a harness:");
             await Assert.That(console.Prompts[4].Title).IsEqualTo("Select a harness:");
             await Assert.That(

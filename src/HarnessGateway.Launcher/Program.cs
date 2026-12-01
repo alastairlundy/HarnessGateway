@@ -149,7 +149,8 @@ services.AddSingleton(serviceProvider => new WizardPipeline(
     serviceProvider.GetRequiredService<IReadOnlyList<IHarnessAdapter>>(),
     serviceProvider.GetRequiredService<SettingsStore>(),
     serviceProvider.GetRequiredService<ISecureKeyStore>(),
-    serviceProvider.GetRequiredService<ModelCatalogClient>()));
+    serviceProvider.GetRequiredService<ModelCatalogClient>(),
+    serviceProvider.GetRequiredService<ReasoningOptionsLookup>()));
 
 using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -281,7 +282,8 @@ async Task<int> RunWizardAsync(CancellationToken cancellationToken)
         LaunchCommand.ProtocolName(wizardResult.Protocol),
         wizardResult.Model,
         [],
-        SessionKey: wizardResult.ApiKey);
+        SessionKey: wizardResult.ApiKey,
+        ReasoningLevel: wizardResult.ReasoningLevel);
 
     LaunchOutcome outcome = await flow.ExecuteAsync(request, cancellationToken)
         .ConfigureAwait(true);

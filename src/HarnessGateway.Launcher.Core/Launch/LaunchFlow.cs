@@ -923,9 +923,10 @@ public sealed class LaunchFlow
     /// The launch-time mechanisms are per harness and per mode: a GUI app has
     /// none, and Kilo and OpenCode only accept a variant on their one-shot run
     /// command. Every other CLI harness carries a standalone flag in both
-    /// modes.
+    /// modes. Shared with the wizard, which asks the same question for its
+    /// interactive (never print) launch so the two paths cannot drift.
     /// </summary>
-    private static bool HasReasoningLevelMechanism(IHarnessAdapter adapter, bool print)
+    public static bool HasReasoningLevelMechanism(IHarnessAdapter adapter, bool print)
     {
         if (adapter.Metadata.Kind == HarnessKind.Gui)
         {
