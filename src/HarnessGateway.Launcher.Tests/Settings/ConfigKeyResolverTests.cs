@@ -303,4 +303,85 @@ public class ConfigKeyResolverTests
         await Assert.That(result.Failure).IsEqualTo(ConfigKeyFailure.UnknownKey);
         await Assert.That(settings.Providers[0].Models).IsEmpty();
     }
+
+    [Test]
+    public async Task Clear_defaultReasoningLevel_removes_only_the_reasoning_default()
+    {
+        LauncherSettings settings = SettingsWith() with { DefaultReasoningLevel = "high" };
+
+        ConfigKeyResult result = ConfigKeyResolver.Clear(settings, "defaultReasoningLevel");
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.AlreadySatisfied).IsFalse();
+        await Assert.That(result.Settings).IsNotNull();
+        await Assert.That(result.Settings.DefaultReasoningLevel).IsEqualTo(string.Empty);
+        await Assert.That(result.Settings.DefaultProvider).IsEqualTo("default");
+        await Assert.That(result.Settings.Providers[0].DefaultModel).IsEqualTo("gpt-4");
+        await Assert.That(result.Settings.Providers[0].ApiKey).IsEqualTo("hgkey:default");
+    }
+
+    [Test]
+    public async Task Clear_defaultReasoningLevel_is_idempotent_and_rejects_a_provider()
+    {
+        ConfigKeyResult alreadyEmpty = ConfigKeyResolver.Clear(SettingsWith(), "defaultReasoningLevel");
+        ConfigKeyResult scoped = ConfigKeyResolver.Clear(SettingsWith(), "defaultReasoningLevel", "default");
+
+        await Assert.That(alreadyEmpty.IsSuccess).IsTrue();
+        await Assert.That(alreadyEmpty.AlreadySatisfied).IsTrue();
+        await Assert.That(scoped.IsSuccess).IsFalse();
+        await Assert.That(scoped.Failure).IsEqualTo(ConfigKeyFailure.InvalidValue);
+    }
+
+    [Test]
+    public async Task Clear_defaultModel_with_a_provider_removes_only_that_model()
+    {
+        LauncherSettings settings = SettingsWith();
+        settings.Providers[1] = settings.Providers[1] with { DefaultModel = "sonnet" };
+
+        ConfigKeyResult result = ConfigKeyResolver.Clear(settings, "defaultModel", "DEFAULT");
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Settings).IsNotNull();
+        await Assert.That(result.Settings.Providers[0].DefaultModel).IsNull();
+        await Assert.That(result.Settings.Providers[1].DefaultModel).IsEqualTo("sonnet");
+        await Assert.That(result.Settings.Providers[0].ApiKey).IsEqualTo("hgkey:default");
+    }
+
+    [Test]
+    public async Task Clear_defaultModel_without_a_provider_removes_every_model()
+    {
+        LauncherSettings settings = SettingsWith();
+        settings.Providers[1] = settings.Providers[1] with { DefaultModel = "sonnet" };
+
+        ConfigKeyResult result = ConfigKeyResolver.Clear(settings, "defaultModel");
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Settings).IsNotNull();
+        await Assert.That(result.Settings.Providers.All(provider => provider.DefaultModel is null)).IsTrue();
+        await Assert.That(result.Settings.DefaultProvider).IsEqualTo("default");
+    }
+
+    [Test]
+    public async Task Clear_defaultModel_unknown_provider_is_the_exit_8_failure_class()
+    {
+        LauncherSettings settings = SettingsWith();
+
+        ConfigKeyResult result = ConfigKeyResolver.Clear(settings, "defaultModel", "nope");
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Failure).IsEqualTo(ConfigKeyFailure.UnknownProviderName);
+        await Assert.That(settings.Providers[0].DefaultModel).IsEqualTo("gpt-4");
+    }
+
+    [Test]
+    public async Task Clear_outside_the_two_defaults_is_unknown()
+    {
+        LauncherSettings settings = SettingsWith();
+
+        ConfigKeyResult result = ConfigKeyResolver.Clear(settings, "defaultProvider");
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Failure).IsEqualTo(ConfigKeyFailure.UnknownKey);
+        await Assert.That(settings.DefaultProvider).IsEqualTo("default");
+    }
 }

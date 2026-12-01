@@ -7,6 +7,10 @@
 
 using System.CommandLine.Invocation;
 using System.Reflection;
+using HarnessGateway.Launcher.Core.Execution;
+using HarnessGateway.Launcher.Core.Launch;
+using HarnessGateway.Launcher.Input;
+using HarnessGateway.Launcher.Wizard;
 
 namespace HarnessGateway.Launcher.Commands;
 
@@ -34,12 +38,18 @@ public static class RootCommandFactory
         Func<CancellationToken, Task<int>> wizardAction,
         IEnumerable<IHarnessAdapter> adapters,
         SettingsStore settingsStore,
-        ISecureKeyStore keyStore)
+        ISecureKeyStore keyStore,
+        IConfirmationPrompt? confirmationPrompt = null,
+        ITerminalProbe? terminalProbe = null)
     {
         RootCommand rootCommand = new("harnessgateway - Configure and launch agent harnesses")
         {
             new LaunchCommand(orchestrator, wizardAction, adapters),
-            new ConfigCommand(settingsStore),
+            new ConfigCommand(
+                settingsStore,
+                keyStore,
+                confirmationPrompt ?? new ChoiceConfirmationPrompt(new SpectreConsoleAbstraction()),
+                terminalProbe ?? new TerminalProbe()),
             // The provider surface is top-level - `harnessgateway provider ...` - with no deprecated backend alias anywhere.
             new ProviderCommands(settingsStore, keyStore, new TerminalKeyPrompt()),
             // `update` is check-only and refuses when invoked bare; the production instance is built here so the tests drive the same registration path the entry point uses.

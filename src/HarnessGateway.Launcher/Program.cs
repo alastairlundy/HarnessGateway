@@ -11,6 +11,7 @@ using HarnessGateway.Launcher.Core.Adapters;
 using HarnessGateway.Launcher.Core.Providers.Models;
 using HarnessGateway.Launcher.Core.Configuration;
 using HarnessGateway.Launcher.Core.Execution;
+using HarnessGateway.Launcher.Input;
 using HarnessGateway.Launcher.Wizard;
 using HarnessGateway.Launcher.Wizard.Abstractions;
 using HarnessGateway.Launcher.Wizard.Models;
@@ -138,6 +139,10 @@ services.AddSingleton(serviceProvider =>
 // abstraction, the model-catalog client behind the ModelStep lookup, and
 // the pipeline itself.
 services.AddSingleton<IConsoleAbstraction>(_ => new SpectreConsoleAbstraction());
+// The config-reset Yes/No selection reuses the existing confirmation seam but
+// renders through the wizard's chosen-list presenter, not a typed y/n line.
+services.AddSingleton(serviceProvider =>
+    new ChoiceConfirmationPrompt(serviceProvider.GetRequiredService<IConsoleAbstraction>()));
 services.AddSingleton(_ => new ModelCatalogClient(new HttpClient()));
 services.AddSingleton(serviceProvider => new WizardPipeline(
     serviceProvider.GetRequiredService<IConsoleAbstraction>(),
@@ -221,7 +226,9 @@ RootCommand rootCommand = RootCommandFactory.Create(
     RunWizardAsync,
     adapters,
     settingsStore,
-    keyStore);
+    keyStore,
+    provider.GetRequiredService<ChoiceConfirmationPrompt>(),
+    provider.GetRequiredService<ITerminalProbe>());
 
 return await rootCommand.Parse(args).InvokeAsync().ConfigureAwait(true);
 

@@ -5,33 +5,55 @@
     file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+using HarnessGateway.Launcher.Core.Execution;
+using HarnessGateway.Launcher.Core.Launch;
+using HarnessGateway.Launcher.Core.Settings.Security;
+using HarnessGateway.Launcher.Input;
+using HarnessGateway.Launcher.Wizard;
+
 namespace HarnessGateway.Launcher.Commands;
 
 public sealed class ConfigCommand : Command
 {
     private readonly SettingsStore _settingsStore;
+    private readonly ISecureKeyStore _keyStore;
+    private readonly IConfirmationPrompt _confirmationPrompt;
+    private readonly ITerminalProbe _terminalProbe;
 
     public ConfigCommand()
-        : this(new SettingsStore())
+        : this(
+            new SettingsStore(),
+            SecureKeyStoreFactory.Create(SettingsStore.GetPlatformConfigDirectory()),
+            new ChoiceConfirmationPrompt(new SpectreConsoleAbstraction()),
+            new TerminalProbe())
     {
     }
 
-    internal ConfigCommand(SettingsStore settingsStore)
+    internal ConfigCommand(
+        SettingsStore settingsStore,
+        ISecureKeyStore keyStore,
+        IConfirmationPrompt confirmationPrompt,
+        ITerminalProbe terminalProbe)
         : base("config", "Show and manage saved default configuration")
     {
         _settingsStore = settingsStore;
+        _keyStore = keyStore;
+        _confirmationPrompt = confirmationPrompt;
+        _terminalProbe = terminalProbe;
 
-        Command showVerb = new("show", "Display the current default provider configuration");
-        Command getVerb = CreateGetCommand();
-        Command setVerb = CreateSetCommand();
-        Command pathVerb = new("path", "Print the settings file path");
+        Add(CreateShowCommand());
+        Add(CreateGetCommand());
+        Add(CreateSetCommand());
+        Add(CreateClearCommand());
+        Add(CreateResetCommand());
+        Add(CreatePathCommand());
+    }
 
-        Add(showVerb);
-        Add(getVerb);
-        Add(setVerb);
-        Add(pathVerb);
+    private Command CreateShowCommand()
+    {
+        Command command = new("show", "Display the current default provider configuration");
 
-        showVerb.SetAction(async (result, cancellationToken) =>
+        command.SetAction(async (result, cancellationToken) =>
         {
             (LauncherSettings settings, int loadExitCode) =
                 await TryLoadSettingsAsync(_settingsStore, cancellationToken).ConfigureAwait(true);
@@ -67,15 +89,22 @@ public sealed class ConfigCommand : Command
             return 0;
         });
 
+        return command;
+    }
+
+    private Command CreatePathCommand()
+    {
         // Read-only by construction: the path is a property of the store, so
         // the action never loads (and therefore never migrates or writes) the
         // settings file, and reports only that location - never the
         // credential-store one.
-        pathVerb.SetAction(_ =>
+        Command command = new("path", "Print the settings file path");
+        command.SetAction(_ =>
         {
             Console.WriteLine(_settingsStore.SettingsFilePath);
             return 0;
         });
+        return command;
     }
 
     private Command CreateGetCommand()
@@ -83,8 +112,9 @@ public sealed class ConfigCommand : Command
         Argument<string> keyArg = new("key")
         {
             Description =
-                "The typed settings key: defaultProvider, schemaVersion, providers, " +
-                "providers.<name>.endpoint, providers.<name>.protocol, or providers.<name>.defaultModel",
+                "The typed settings key: defaultProvider, defaultReasoningLevel, schemaVersion, " +
+                "providers, providers.<name>.endpoint, providers.<name>.protocol, " +
+                "or providers.<name>.defaultModel",
         };
 
         Command cmd = new("get", "Read a non-secret setting by its typed key") { keyArg };
@@ -119,7 +149,7 @@ public sealed class ConfigCommand : Command
         Argument<string> keyArg = new("key")
         {
             Description =
-                "The typed settings key: defaultProvider, " +
+                "The typed settings key: defaultProvider, defaultReasoningLevel, " +
                 "providers.<name>.endpoint, providers.<name>.protocol, or providers.<name>.defaultModel",
         };
         Argument<string> valueArg = new("value")
@@ -165,6 +195,159 @@ public sealed class ConfigCommand : Command
         });
 
         return command;
+    }
+
+    private Command CreateClearCommand()
+    {
+        Argument<string> keyArg = new("key")
+        {
+            Description = "The default to clear: defaultReasoningLevel, or defaultModel",
+        };
+        Argument<string?> providerArg = new("provider")
+        {
+            Description =
+                "For defaultModel, the provider whose default model to clear; " +
+                "omit to clear every provider's default model",
+            Arity = ArgumentArity.ZeroOrOne,
+        };
+
+        Command command = new("clear", "Clear a saved default without removing provider entries")
+        {
+            keyArg,
+            providerArg,
+        };
+
+        command.SetAction(async (result, cancellationToken) =>
+        {
+            string key = result.GetRequiredValue(keyArg);
+            string? provider = result.GetValue(providerArg);
+
+            (LauncherSettings settings, int loadExitCode) =
+                await TryLoadSettingsAsync(_settingsStore, cancellationToken).ConfigureAwait(true);
+            if (loadExitCode != 0)
+            {
+                return loadExitCode;
+            }
+
+            ConfigKeyResult clear = ConfigKeyResolver.Clear(settings, key, provider);
+            if (!clear.IsSuccess)
+            {
+                await Console.Error.WriteLineAsync(clear.Message).ConfigureAwait(true);
+                return ExitCodeFor(clear.Failure);
+            }
+
+            if (!clear.AlreadySatisfied)
+            {
+                if (clear.Settings is not { } toSave)
+                {
+                    throw new InvalidOperationException("A successful config clear must carry the settings snapshot to persist.");
+                }
+
+                _settingsStore.Save(toSave);
+            }
+
+            Console.WriteLine(clear.Message);
+            return 0;
+        });
+
+        return command;
+    }
+
+    private Command CreateResetCommand()
+    {
+        Option<bool> yesOption = new("--yes")
+        {
+            Description =
+                "Skip the Yes/No confirmation and wipe the saved configuration without a prompt",
+        };
+
+        Command command = new("reset", "Remove every saved provider, default, and stored key")
+        {
+            yesOption,
+        };
+
+        command.SetAction(async (result, cancellationToken) =>
+        {
+            bool skipConfirmation = result.GetValue(yesOption);
+
+            // A wipe is destructive: without an explicit --yes it is only
+            // offered where a person can answer the selection prompt. This
+            // gate runs before any settings load, so declining (or refusing)
+            // leaves the file - including any load-time migration - untouched.
+            if (!skipConfirmation && !_terminalProbe.IsInteractiveTerminal)
+            {
+                await Console.Error.WriteLineAsync(
+                    "config reset needs an interactive terminal to confirm. " +
+                    "Re-run with 'config reset --yes' to wipe the saved configuration without a prompt.")
+                    .ConfigureAwait(true);
+                return (int)LaunchExitCode.UsageError;
+            }
+
+            if (!skipConfirmation)
+            {
+                bool confirmed = await _confirmationPrompt.ConfirmAsync(
+                        "Reset all saved providers, defaults, and stored keys? This cannot be undone.",
+                        cancellationToken)
+                    .ConfigureAwait(true);
+                if (!confirmed)
+                {
+                    Console.WriteLine("Reset cancelled; nothing was changed.");
+                    return 0;
+                }
+            }
+
+            (LauncherSettings settings, int loadExitCode) =
+                await TryLoadSettingsAsync(_settingsStore, cancellationToken).ConfigureAwait(true);
+            if (loadExitCode != 0)
+            {
+                return loadExitCode;
+            }
+
+            return await WipeSettingsAsync(settings, cancellationToken).ConfigureAwait(true);
+        });
+
+        return command;
+    }
+
+    private async Task<int> WipeSettingsAsync(LauncherSettings settings, CancellationToken cancellationToken)
+    {
+        // Same semantics as 'provider remove': a stored reference is deleted
+        // while a legacy plaintext key has no record to remove, and a
+        // credential-store failure is reported but never blocks the wipe.
+        string? keyFailure = null;
+        foreach (Provider provider in settings.Providers)
+        {
+            if (!KeyReference.IsReference(provider.ApiKey))
+            {
+                continue;
+            }
+
+            try
+            {
+                await _keyStore.DeleteAsync(KeyReference.ForProvider(provider.Name), cancellationToken)
+                    .ConfigureAwait(true);
+            }
+            catch (SecureKeyStoreException ex)
+            {
+                keyFailure = ex.Message;
+            }
+        }
+
+        settings.Providers.Clear();
+        _settingsStore.Save(settings with
+        {
+            DefaultProvider = string.Empty,
+            DefaultReasoningLevel = string.Empty,
+        });
+
+        Console.WriteLine("Saved configuration reset.");
+        if (keyFailure is not null)
+        {
+            await Console.Error.WriteLineAsync(keyFailure).ConfigureAwait(true);
+            return (int)LaunchExitCode.ConfigRestoreFailure;
+        }
+
+        return 0;
     }
 
     /// <summary>
