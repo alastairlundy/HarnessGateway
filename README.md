@@ -191,16 +191,19 @@ harnessgateway launch [HARNESS] [options]
 | `--provider NAME` | Launch against a saved provider entry instead of the default one |
 | `--endpoint URL --protocol PROTOCOL` | Override the endpoint and protocol of the selected entry |
 | `--model MODEL`, `-m MODEL` | Override the model for this launch only |
+| `--reasoning LEVEL`, `-r LEVEL` | Override the reasoning level for this launch (see [Reasoning levels](#reasoning-levels)) |
 | `--persist config` | Keep the codex `config.toml` edit instead of restoring the original on exit; for a GUI harness, also switches the launch to fire-and-forget mode |
 | `--persist model` | Save this launch's model as the entry's default for later launches |
+| `--persist reasoning` | Save a per-run `--reasoning` level as the global default for later launches |
 | `--confirm-running` | Assert that launching while the harness's app is already running was confirmed, skipping the prompt (GUI harnesses; see [Launching a GUI harness](#launching-a-gui-harness)) |
 | `-p PROMPT`, `--print PROMPT` | Run the harness non-interactively with a prompt instead of an interactive session; `-p` with no value reads the prompt from stdin (see [One-shot runs](#one-shot-runs)) |
 | `--non-interactive` | Never prompt for an ambiguous model; refuse with the matching references instead |
 | `--clean-env` | Environment Variable Scrub: remove ambient curated API-key environment variables from the launched harness process |
 
 `--endpoint` and `--protocol` only make sense together; either one alone is a
-parse error. `--persist` takes both values at once (`--persist config model`)
-or comma-separated (`--persist config,model`). Bare and qualified `-m`
+parse error. `--persist` accepts any combination of its three values in one
+token (`--persist config model reasoning`) or comma-separated
+(`--persist config,model,reasoning`). Bare and qualified `-m`
 references, the ambiguity picker and refusal, and the Environment Variable
 Scrub are covered in [Models and provider disambiguation](#models-and-provider-disambiguation).
 
@@ -254,7 +257,10 @@ instead. The wizard
 prompts for the harness, provider, key, and model, in that order. For the model step it
 fetches the endpoint's model list (it appends `/models` to your configured path, see
 [Endpoint conventions](#endpoint-conventions)) to fill in your choices, and falls back to
-free text if that request fails. Nothing it collects gets saved. Options
+free text if that request fails. For a harness that can take a level interactively, it
+asks for a reasoning level after the model step, offering that model's catalog effort
+values or free text when the catalog has none; the answer is per-run only. Nothing it
+collects gets saved. Options
 without a harness are a parse error, not a silently ignored flag. An aborted
 wizard run exits with the same code the direct `launch` path returns for the
 equivalent condition: 0 when you cancel, 3 when no installed harness speaks
@@ -317,6 +323,38 @@ runs inside its own process and never consults the daemon.
 `--persist model` saves the model this launch used as the entry's default.
 Note that choosing `--provider` never promotes an entry to default. Only
 `config set defaultProvider` does that.
+
+### Reasoning levels
+
+`--reasoning LEVEL` (or `-r LEVEL`) sends a reasoning level to the harness for
+one launch. A level from the flag wins over the saved `defaultReasoningLevel`,
+which in turn wins over the harness's own default; with neither set, the
+harness picks its own level. `--persist reasoning` saves the per-run level as
+the global default (a launch with no `--reasoning` writes nothing), and
+`config set defaultReasoningLevel <level>` sets that same default directly (see
+[Typed keys](#typed-keys)).
+
+The launcher checks the level before starting the harness, using the effort
+values the [models.dev catalog](#models-and-provider-disambiguation) lists for
+the resolved model. A level among them is accepted. Three cases the catalog
+alone can't decide are handled explicitly: an empty level is refused,
+`ultracode` is accepted for Claude Code, and `max` or `ultra` are accepted for
+Codex only on models the catalog attributes to OpenAI. When the catalog lists
+effort values but the level is not among them - including Codex `max`/`ultra`
+on a model that isn't attributed to OpenAI - the launch is refused with exit
+code 3. When the catalog has no effort values for the model (an uncataloged
+model, a cold cache, or a failed fetch), the launcher prints a warning to
+stderr and launches anyway: what it cannot prove wrong is never treated as
+invalid.
+
+A level reaches the harness only where one has a launch-time mechanism:
+`--effort` for Claude Code, `-c model_reasoning_effort=<level>` for Codex,
+`--reasoning-effort` for Copilot CLI, and `--thinking` for Pi. Kilo and
+OpenCode accept one only on their one-shot runs (`--variant`); their
+interactive launches and the GUI harness have no launch-time knob. In those
+cases the launcher warns that the level is not applied and launches without
+it. The wizard's reasoning step uses the same rule, prompting only for
+harnesses that can take a level interactively.
 
 ### Launching a GUI harness
 
@@ -402,6 +440,8 @@ from you. The rename itself changes no exit codes.
 harnessgateway config show
 harnessgateway config get <key>
 harnessgateway config set <key> <value>
+harnessgateway config clear <key> [provider]
+harnessgateway config reset [--yes]
 harnessgateway config path
 ```
 
@@ -421,6 +461,7 @@ store lives.
 | Key | Access | Value |
 |-----|--------|-------|
 | `defaultProvider` | read/write | Name of the default provider entry. This is what `launch` resolves when no `--provider` is given |
+| `defaultReasoningLevel` | read/write | Global reasoning level used when a launch gives no `--reasoning`; empty when unset |
 | `schemaVersion` | read-only | Version of the settings-file schema, stamped by the loader |
 | `providers` | read-only | Saved provider names, one per line. Never endpoints, protocols, or keys |
 | `providers.<name>.endpoint` | read/write | Absolute URL of a saved entry |
@@ -440,6 +481,38 @@ do both default-pointer refusals the command exists to fix:
 DanglingDefaultProvider (the default-provider pointer is set but names no saved
 entry) and AbsentDefaultProvider (the pointer is empty while saved entries
 exist, with no first-entry fallback).
+
+`config set defaultReasoningLevel <level>` stores the level verbatim: it is
+global, takes no provider name, and is not checked against the catalog. The
+same default is written by `launch --reasoning <level> --persist reasoning`,
+which saves the level that launch used. A per-run `--reasoning` always wins
+over the saved default; see [Reasoning levels](#reasoning-levels).
+
+### Clearing and resetting
+
+`config clear` removes a saved default without deleting provider entries:
+
+```bash
+harnessgateway config clear defaultReasoningLevel
+harnessgateway config clear defaultModel <provider>
+harnessgateway config clear defaultModel
+```
+
+`defaultReasoningLevel` is global and takes no provider name. `defaultModel`
+takes an optional provider: with one it clears that provider's default model,
+and without one it clears every provider's default model. Clearing a default
+that is already empty succeeds without a write. An unknown key exits with code
+2; an unknown provider name exits with code 8.
+
+`config reset` wipes all saved providers, their default models, the
+`defaultProvider` pointer, and `defaultReasoningLevel`, deleting the stored
+keys along with the entries. On an interactive terminal it asks
+`Reset all saved providers, defaults, and stored keys? This cannot be undone.`;
+declining leaves everything unchanged and exits 0. With no terminal to answer,
+the command exits with code 2 and points at `--yes`. `config reset --yes` skips
+the prompt and wipes without asking. A credential-store failure during the
+wipe is reported on stderr and exits with code 7; the saved configuration is
+still reset.
 
 ### Providers
 
@@ -646,8 +719,9 @@ with no path fetches `/v1/models`.
 | Linux | `$XDG_CONFIG_HOME/HarnessGateway`, else `~/.config/HarnessGateway` |
 | models.dev catalog cache | `%LOCALAPPDATA%\HarnessGateway` (Windows), `~/Library/Caches/HarnessGateway` (macOS), `$XDG_CACHE_HOME/HarnessGateway` or `~/.cache/HarnessGateway` (Linux) |
 
-`HarnessGateway-launcher.json` holds the entry list, the default pointer,
-`schemaVersion`, per-entry default models, and each provider's model catalog.
+`HarnessGateway-launcher.json` holds the entry list, the default pointer, the
+global `defaultReasoningLevel`, `schemaVersion`, per-entry default models, and
+each provider's model catalog.
 An API key shows up in the file only as an opaque reference like
 `hgkey:<name>`. The secret itself lives under that identifier in an OS
 credential store: on macOS the login keychain, on Linux the Secret Service
@@ -681,7 +755,7 @@ leaves it untouched.
 |------|------|---------|
 | 0 | Ok | Command succeeded. For `launch`, the harness process itself exited 0. For a detached GUI launch (`--persist config`), the app was handed off successfully and there is no exit status to wait for |
 | 2 | UsageError | Invalid arguments, an incomplete `--endpoint`/`--protocol` pair or invalid override values, a launch with nothing configured (empty settings and no complete override pair), a `remove` that would break the default pointer or empty the entry list, `--confirm-running` against a CLI harness, which has no running instance to confirm (ConfirmUnsupportedForHarness), or `-p`/`--print` against a harness with no non-interactive mode or with no prompt to run (PrintUnsupportedForHarness, PrintPromptMissing) |
-| 3 | UnknownAgent | Unrecognized harness identifier, a protocol the chosen harness doesn't support, or a launch whose effective model is not listed in a provider's non-empty catalog (UnlistedModel). A near miss prompts a suggestion of the correct identifier or entry name |
+| 3 | UnknownAgent | Unrecognized harness identifier, a protocol the chosen harness doesn't support, a launch whose effective model is not listed in a provider's non-empty catalog (UnlistedModel), or a reasoning level proven wrong for the harness and model (InvalidReasoningLevel: empty, outside the catalog's effort values, or Codex `max`/`ultra` on a model not attributed to OpenAI). A near miss prompts a suggestion of the correct identifier or entry name |
 | 4 | HarnessUnavailable | The harness is known but not installed or not detectable on `PATH` (for a GUI harness: not found on `PATH` or in the OS's conventional install locations), or a GUI launch stopped because an already-running instance was not confirmed (RunningInstanceUnconfirmed), or because the harness's declared configuration support cannot carry the launch's key or overrides (GuiProviderUnsupported) |
 | 5 | EndpointUnreachable | **Reserved.** Declared but never returned; nothing currently probes an endpoint's reachability |
 | 6 | RequiredModelMissing | **Reserved.** Declared but never returned; the launcher prints a warning when a harness requires a model but has none, then launches it anyway |
