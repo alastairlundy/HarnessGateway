@@ -95,6 +95,11 @@ services.AddSingleton(serviceProvider => new CatalogCache(
     serviceProvider.GetRequiredService<ICatalogRepository>(),
     TimeProvider.System));
 services.AddSingleton<ModelQualifier>();
+
+// The reasoning-level rules live in their own validator so launch refusals
+// and warnings are decided in one place; the flow hands it resolved data
+// only, so this registration is the sole wiring it needs.
+services.AddSingleton<ReasoningLevelValidator>();
 // The Core-side picker seam is implemented by the exe's console host so the
 // flow never depends on the wizard abstraction directly; the host resolves
 // IConsoleAbstraction lazily, which is registered below with the wizard.
