@@ -34,7 +34,7 @@ The invariant that every harness configuration change a launch makes is undone o
 
 ## Launch request
 
-The declarative decisions a caller submits to a launch flow: which Harness, which Provider, which model, how to persist.
+The declarative decisions a caller submits to a launch flow: which Harness, which Provider, which model, which reasoning level, how to persist.
 
 ## Model catalog
 
@@ -59,3 +59,7 @@ Removal of credential-bearing environment variables from the spawned harness pro
 ## Harness-side provider
 
 A provider identity a harness uses in its own model catalog to resolve model references. Distinct from a Provider, which is a saved launcher entry.
+
+## Reasoning level
+
+The level the caller specifies on `launch`; the adapter passes it to the harness, and the harness sets reasoning effort or thinking on the model through its own mechanism (a flag, a config override, or a model-selector variant). The harness's own word for the concept stays adapter-local.
