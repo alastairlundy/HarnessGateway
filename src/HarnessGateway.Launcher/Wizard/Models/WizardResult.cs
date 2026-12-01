@@ -21,10 +21,16 @@ namespace HarnessGateway.Launcher.Wizard.Models;
 /// the session created an ad-hoc entry. Display labels are never user input: the
 /// wizard resolves the picked display name back to this identifier.
 /// </param>
+/// <param name="ReasoningLevel">
+/// The level picked for this one launch, or <c>null</c> when the harness has no
+/// mechanism for one or the user skipped it. Carried on the result only: the
+/// wizard never saves it to settings.
+/// </param>
 public sealed record WizardResult(
     string AgentCommandName,
     string? ProviderName,
     string Endpoint,
     ProtocolKind Protocol,
     string? ApiKey,
-    string? Model);
+    string? Model,
+    string? ReasoningLevel = null);

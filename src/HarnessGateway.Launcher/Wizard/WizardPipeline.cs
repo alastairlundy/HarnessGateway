@@ -7,6 +7,7 @@
 
 using HarnessGateway.Launcher.Core;
 using HarnessGateway.Launcher.Core.Adapters.Helpers;
+using HarnessGateway.Launcher.Core.Launch;
 using HarnessGateway.Launcher.Core.Providers.Models;
 using HarnessGateway.Launcher.Wizard.Abstractions;
 using HarnessGateway.Launcher.Wizard.Models;
@@ -16,24 +17,29 @@ namespace HarnessGateway.Launcher.Wizard;
 
 public sealed class WizardPipeline
 {
+    private const string NoReasoningLevel = "[none]";
+
     private readonly IConsoleAbstraction _console;
     private readonly IReadOnlyList<IHarnessAdapter> _adapters;
     private readonly SettingsStore _settingsStore;
     private readonly ISecureKeyStore _keyStore;
     private readonly ModelCatalogClient? _catalogClient;
+    private readonly ReasoningOptionsLookup? _reasoningOptionsLookup;
 
     public WizardPipeline(
         IConsoleAbstraction console,
         IReadOnlyList<IHarnessAdapter> adapters,
         SettingsStore settingsStore,
         ISecureKeyStore keyStore,
-        ModelCatalogClient? catalogClient = null)
+        ModelCatalogClient? catalogClient = null,
+        ReasoningOptionsLookup? reasoningOptionsLookup = null)
     {
         _console = console;
         _adapters = adapters;
         _settingsStore = settingsStore;
         _keyStore = keyStore;
         _catalogClient = catalogClient;
+        _reasoningOptionsLookup = reasoningOptionsLookup;
     }
 
     public async Task<WizardOutcome> RunAsync(CancellationToken cancellationToken = default)
@@ -227,19 +233,76 @@ public sealed class WizardPipeline
                         .ConfigureAwait(false);
                 }
 
+                // The level belongs to this one launch: collected after the model is settled (a protocol mismatch above discards the model
+                // selection and loops back before this point), carried on the result, and never written back to settings.
+                string? reasoningLevel = await RunReasoningLevelStepAsync(
+                    adapter, modelSelection.Model, cancellationToken).ConfigureAwait(true);
+
                 return new WizardCompleted(new WizardResult(
                     harnessName!,
                     ProviderName: providerResult.provider?.Name,
                     sessionEndpoint,
                     Protocol: effectiveProtocol,
                     ApiKey: apiKey,
-                    Model: modelSelection.Model));
+                    Model: modelSelection.Model,
+                    ReasoningLevel: reasoningLevel));
             }
         }
         catch (OperationCanceledException)
         {
             return new WizardAborted(WizardAbortReason.Cancelled);
         }
+    }
+
+    /// <summary>
+    /// The step after model selection. Only a harness with a launch-time
+    /// mechanism can use a level; the wizard always launches interactively,
+    /// so it asks the launch flow's shared gate with <c>print: false</c>.
+    /// The values on offer come from the shared catalog lookup for the model
+    /// just picked; with no snapshot or no effort data the level is free text
+    /// rather than a made-up vocabulary. Skipping is the first choice, so a
+    /// bare Enter leaves the launch without a level.
+    /// </summary>
+    private async Task<string?> RunReasoningLevelStepAsync(
+        IHarnessAdapter? adapter,
+        string? model,
+        CancellationToken cancellationToken)
+    {
+        if (adapter is null || !LaunchFlow.HasReasoningLevelMechanism(adapter, print: false))
+        {
+            return null;
+        }
+
+        ModelEffortValues effortValues = _reasoningOptionsLookup is null
+            ? new ModelEffortValues(false, Array.Empty<string>())
+            : await _reasoningOptionsLookup.GetAsync(model ?? string.Empty, cancellationToken)
+                .ConfigureAwait(true);
+
+        if (effortValues.HasData && effortValues.Values.Count > 0)
+        {
+            List<ConsoleChoice> choices = [new(NoReasoningLevel, "do not set a reasoning level")];
+            foreach (string value in effortValues.Values)
+            {
+                choices.Add(new ConsoleChoice(value));
+            }
+
+            string pick = await _console.PromptChoiceAsync(
+                "Reasoning level:", choices, cancellationToken).ConfigureAwait(true);
+
+            if (string.Equals(pick, NoReasoningLevel, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return string.IsNullOrWhiteSpace(pick) ? null : pick.Trim();
+        }
+
+        // A cold cache or a model the catalog knows nothing about: let the
+        // user type the level instead of offering a static list of guesses.
+        string typed = await _console.PromptTextAsync(
+            "Reasoning level (optional):", cancellationToken: cancellationToken).ConfigureAwait(true);
+
+        return string.IsNullOrWhiteSpace(typed) ? null : typed.Trim();
     }
 
     private async Task<(string? HarnessName, WizardAbortReason? AbortReason)> RunHarnessStepAsync(
