@@ -21,7 +21,8 @@ public class ClaudeCodeAdapterTests
         string? apiKey = "sk-test",
         string baseUri = "https://api.example.com/v1/",
         bool adHoc = false,
-        IProtocolEmissionPlanner? planner = null)
+        IProtocolEmissionPlanner? planner = null,
+        string? reasoningLevel = null)
     {
         Uri baseAddress = new(baseUri);
         Provider provider = new()
@@ -44,7 +45,8 @@ public class ClaudeCodeAdapterTests
             launch,
             apiKey,
             Path.GetTempPath(),
-            planner ?? new ProtocolEmissionPlanner());
+            planner ?? new ProtocolEmissionPlanner(),
+            reasoningLevel);
     }
 
     [Test]
@@ -313,5 +315,46 @@ public class ClaudeCodeAdapterTests
         await Assert.That(plan.Process.EnvironmentVariables).DoesNotContainKey("OPENAI_BASE_URL");
         await Assert.That(plan.Process.EnvironmentVariables).DoesNotContainKey("ANTHROPIC_API_KEY");
         await Assert.That(plan.Process.EnvironmentVariables).DoesNotContainKey("OPENAI_API_KEY");
+    }
+
+    [Test]
+    public async Task PlanLaunch_appends_the_effort_flag_with_the_reasoning_level()
+    {
+        ClaudeCodeAdapter adapter = CreateAdapter();
+        ResolvedLaunch request = CreateRequest(model: "claude-sonnet-5", reasoningLevel: "high");
+
+        LaunchPlan plan = await adapter.PlanLaunchAsync(request);
+
+        // The level is a standalone flag, never fused into the model id.
+        await Assert.That(plan.Process.ArgumentList).IsEquivalentTo(["--effort", "high"]);
+        await Assert.That(plan.Process.EnvironmentVariables["ANTHROPIC_MODEL"])
+            .IsEqualTo("claude-sonnet-5");
+        await Assert.That(plan.Process.ArgumentList).DoesNotContain("claude-sonnet-5:high");
+    }
+
+    [Test]
+    public async Task PlanNonInteractive_appends_the_effort_flag_after_the_print_prompt()
+    {
+        ClaudeCodeAdapter adapter = CreateAdapter();
+        ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+        LaunchPlan plan = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+        await Assert.That(plan.Process.ArgumentList)
+            .IsEquivalentTo(["-p", "fix the failing test", "--effort", "high"]);
+    }
+
+    [Test]
+    public async Task Plans_without_a_reasoning_level_leave_arguments_unchanged()
+    {
+        ClaudeCodeAdapter adapter = CreateAdapter();
+        ResolvedLaunch request = CreateRequest();
+
+        LaunchPlan interactive = await adapter.PlanLaunchAsync(request);
+        LaunchPlan print = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+        await Assert.That(interactive.Process.ArgumentList).IsEmpty();
+        await Assert.That(interactive.Process.Arguments).IsEqualTo(string.Empty);
+        await Assert.That(print.Process.ArgumentList).IsEquivalentTo(["-p", "fix the failing test"]);
     }
 }

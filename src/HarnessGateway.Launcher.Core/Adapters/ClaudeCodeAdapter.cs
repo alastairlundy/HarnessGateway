@@ -62,6 +62,15 @@ public sealed class ClaudeCodeAdapter : IHarnessAdapter, INonInteractiveLaunchAd
         (Dictionary<string, string?> envVars, List<ConfigurationAction> actions) =
             BuildProcessEnvironment(request);
 
+        List<string> args = printPrompt is null ? [] : ["-p", printPrompt];
+        if (request.ReasoningLevel is { Length: > 0 } level)
+        {
+            // --effort is Claude Code's standalone reasoning-level flag in
+            // both modes; the level never rides on the model name.
+            args.Add("--effort");
+            args.Add(level);
+        }
+
         ProcessConfiguration config = new("claude")
         {
             Arguments = string.Empty,
@@ -72,9 +81,9 @@ public sealed class ClaudeCodeAdapter : IHarnessAdapter, INonInteractiveLaunchAd
             // input path. ArgumentList only: when it is non-empty the
             // process library ignores the Arguments string, and a list
             // entry stays one argv element no matter what the prompt
-            // contains. An empty list (the interactive launch) changes
-            // nothing - it is the property's default.
-            ArgumentList = printPrompt is null ? [] : ["-p", printPrompt],
+            // contains. An empty list (the interactive launch with no
+            // level) changes nothing - it is the property's default.
+            ArgumentList = args,
         };
 
         return new LaunchPlan(config, actions);
