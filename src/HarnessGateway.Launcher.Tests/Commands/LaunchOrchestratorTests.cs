@@ -42,6 +42,8 @@ public class LaunchOrchestratorTests
     // The unlisted-model refusal reuses exit 3: no new exit code, the
     // README table keeps its size.
     [Arguments(LaunchRefusalKind.UnlistedModel, (int)LaunchExitCode.UnknownAgent)]
+    // A reasoning level the flow could prove wrong reuses exit 3 as well.
+    [Arguments(LaunchRefusalKind.InvalidReasoningLevel, (int)LaunchExitCode.UnknownAgent)]
     // The three GUI kinds are producer additions to existing families:
     // unconfirmed instance and incapable surface both reuse the
     // unavailable-harness number, flag misuse reuses the usage number.
@@ -311,6 +313,8 @@ public class LaunchOrchestratorTests
         services.AddSingleton<ITerminalProbe>(_ => new FakeTerminalProbe());
         services.AddSingleton(_ => QualificationDeps.Cache(tempDir));
         services.AddSingleton(QualificationDeps.Qualifier);
+        services.AddSingleton(_ => QualificationDeps.Lookup(tempDir));
+        services.AddSingleton(QualificationDeps.Validator);
         services.AddSingleton<IModelChoicePrompt>(_ => new ScriptedModelChoicePrompt());
         services.AddSingleton<IApiKeyScrubList>(_ => new ApiKeyScrubList());
         services.AddSingleton(serviceProvider => new LaunchFlow(
@@ -326,6 +330,8 @@ public class LaunchOrchestratorTests
             serviceProvider.GetRequiredService<ITerminalProbe>(),
             serviceProvider.GetRequiredService<CatalogCache>(),
             serviceProvider.GetRequiredService<ModelQualifier>(),
+            serviceProvider.GetRequiredService<ReasoningOptionsLookup>(),
+            serviceProvider.GetRequiredService<ReasoningLevelValidator>(),
             serviceProvider.GetRequiredService<IModelChoicePrompt>(),
             serviceProvider.GetRequiredService<IApiKeyScrubList>()));
         services.AddSingleton(serviceProvider =>

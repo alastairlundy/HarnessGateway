@@ -96,4 +96,11 @@ public enum LaunchRefusalKind
     /// provider-qualified matches and a docs pointer. Producers exit 14.
     /// </summary>
     AmbiguousModel,
+
+    /// <summary>
+    /// The reasoning level was proven wrong for this harness and model - an
+    /// empty value, a catalog contradiction, or an OpenAI-only value on a
+    /// model the catalog does not attribute to OpenAI. Reuses exit 3.
+    /// </summary>
+    InvalidReasoningLevel,
 }

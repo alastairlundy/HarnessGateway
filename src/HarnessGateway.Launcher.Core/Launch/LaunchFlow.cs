@@ -6,6 +6,7 @@ using HarnessGateway.Launcher.Core.Execution;
 using HarnessGateway.Launcher.Core.Providers.Models;
 using HarnessGateway.Launcher.Core.Settings;
 using HarnessGateway.Launcher.Core.Settings.Security;
+using ModelsDotDevSharp;
 
 namespace HarnessGateway.Launcher.Core.Launch;
 
@@ -50,6 +51,8 @@ public sealed class LaunchFlow
     private readonly ITerminalProbe _terminalProbe;
     private readonly CatalogCache _catalogCache;
     private readonly ModelQualifier _modelQualifier;
+    private readonly ReasoningOptionsLookup _reasoningOptionsLookup;
+    private readonly ReasoningLevelValidator _reasoningValidator;
     private readonly IModelChoicePrompt _modelChoicePrompt;
     private readonly IApiKeyScrubList _apiKeyScrubList;
 
@@ -66,6 +69,8 @@ public sealed class LaunchFlow
         ITerminalProbe terminalProbe,
         CatalogCache catalogCache,
         ModelQualifier modelQualifier,
+        ReasoningOptionsLookup reasoningOptionsLookup,
+        ReasoningLevelValidator reasoningValidator,
         IModelChoicePrompt modelChoicePrompt,
         IApiKeyScrubList apiKeyScrubList)
     {
@@ -81,6 +86,8 @@ public sealed class LaunchFlow
         _terminalProbe = terminalProbe;
         _catalogCache = catalogCache;
         _modelQualifier = modelQualifier;
+        _reasoningOptionsLookup = reasoningOptionsLookup;
+        _reasoningValidator = reasoningValidator;
         _modelChoicePrompt = modelChoicePrompt;
         _apiKeyScrubList = apiKeyScrubList;
     }
@@ -97,6 +104,15 @@ public sealed class LaunchFlow
         try
         {
             LauncherSettings settings = await _settingsStore.LoadAsync(ct).ConfigureAwait(false);
+
+            // One level per launch: an explicit per-run value wins even when
+            // it is empty (the validator, not this precedence rule, refuses
+            // that), then the saved default, then no level - which leaves
+            // the harness's own default alone. Nothing here mutates settings.
+            string? requestedLevel = request.ReasoningLevel
+                ?? (ConfigKeyResolver.Get(settings, "defaultReasoningLevel").Value is { Length: > 0 } saved
+                    ? saved
+                    : null);
 
             // Claude Code accepts arbitrary gateway model IDs that are never
             // part of a provider's curated list, so the unlisted-model guard
@@ -274,12 +290,24 @@ public sealed class LaunchFlow
             // passes a provider-scoped one through, but only the catalog can
             // tell that apart from a slashed model ID that needs the match
             // count - so no reference skips the lookup.
-            if (resolvedModel is not null && adapter.Metadata.ResolvesModelsInOwnCatalog)
+            // Qualification and reasoning-level validation share this one
+            // read: a catalog needed for either is fetched once and the same
+            // snapshot serves both consumers below.
+            bool needsCatalog = (resolvedModel is not null
+                                 && adapter.Metadata.ResolvesModelsInOwnCatalog)
+                                || requestedLevel is not null;
+            AICatalog? catalog = null;
+            if (needsCatalog)
             {
                 CatalogCacheResult catalogResult = await _catalogCache
                     .GetCatalogAsync(ct).ConfigureAwait(false);
+                catalog = catalogResult.Catalog;
+            }
+
+            if (resolvedModel is not null && adapter.Metadata.ResolvesModelsInOwnCatalog)
+            {
                 ModelQualification qualification = _modelQualifier
-                    .Qualify(resolvedModel, catalogResult.Catalog);
+                    .Qualify(resolvedModel, catalog);
 
                 switch (qualification)
                 {
@@ -309,6 +337,58 @@ public sealed class LaunchFlow
                     default:
                         throw new InvalidOperationException(
                             $"unexpected qualification variant '{qualification.GetType().Name}'");
+                }
+            }
+
+            // Validation belongs after resolution and before any plan or
+            // spawn, in both launch modes. It reads the qualified model from
+            // the launch the adapter will plan from, and only resolved data:
+            // the catalog attribution and effort values came from the read
+            // above, with the latter parsed by the shared lookup.
+            string? validatedLevel = null;
+            if (requestedLevel is not null)
+            {
+                string modelId = ModelOf(launch) ?? string.Empty;
+                ModelEffortValues effortValues = _reasoningOptionsLookup.Get(modelId, catalog);
+                ReasoningValidationInput validationInput = new(
+                    adapter.Metadata.CommandName,
+                    modelId,
+                    IsAttributedToOpenAI(modelId, catalog),
+                    effortValues.Values,
+                    requestedLevel);
+
+                ReasoningValidationOutcome validation = _reasoningValidator.Validate(validationInput);
+                switch (validation)
+                {
+                    case ReasoningValidationOutcome.Refused refused:
+                        return new LaunchRefused(LaunchRefusalKind.InvalidReasoningLevel, refused.Message);
+
+                    case ReasoningValidationOutcome.Warned warned:
+                        Console.Error.WriteLine($"Warning: {warned.Message}");
+                        break;
+
+                    case ReasoningValidationOutcome.Accepted:
+                        break;
+
+                    default:
+                        throw new InvalidOperationException(
+                            $"unexpected validation outcome '{validation.GetType().Name}'");
+                }
+
+                // A harness or mode without a launch-time mechanism is told
+                // about the level but never handed it: the plan stays level-
+                // less so an adapter cannot compose a flag that would be
+                // rejected or silently ignored.
+                if (HasReasoningLevelMechanism(adapter, request.Print))
+                {
+                    validatedLevel = requestedLevel;
+                }
+                else
+                {
+                    Console.Error.WriteLine(
+                        $"Warning: Reasoning level '{requestedLevel}' is not applied: " +
+                        $"{adapter.Metadata.Name} has no launch-time mechanism for it in " +
+                        "this mode. Launching without it.");
                 }
             }
 
@@ -368,7 +448,8 @@ public sealed class LaunchFlow
                 }
             }
 
-            ResolvedLaunch payload = new(launch, apiKey, workingDirectory, _emissionPlanner);
+            ResolvedLaunch payload = new(
+                launch, apiKey, workingDirectory, _emissionPlanner, validatedLevel);
 
             LaunchPlan plan;
             try
@@ -387,6 +468,11 @@ public sealed class LaunchFlow
                 // collision. Folded here so the exe never sees the exception.
                 return new LaunchRefused(LaunchRefusalKind.ProviderBlockConflict, ex.Message);
             }
+
+            // The validated level rides on the plan, never on the launcher's
+            // environment or on a configuration action. It is null when no
+            // level was requested or this harness/mode has no mechanism.
+            plan = plan with { ReasoningLevel = validatedLevel };
 
             if (adapter.Metadata.Kind == HarnessKind.Gui)
             {
@@ -773,13 +859,7 @@ public sealed class LaunchFlow
     /// </remarks>
     private static string? ResolveModel(LaunchResolution launch, IHarnessAdapter adapter)
     {
-        string? resolvedModel = launch switch
-        {
-            LaunchResolution.ProviderCase providerCase => providerCase.Model,
-            LaunchResolution.AdHocCase adHoc => adHoc.Model,
-            _ => throw new InvalidOperationException(
-                $"unexpected launch resolution case '{launch.GetType().Name}'"),
-        };
+        string? resolvedModel = ModelOf(launch);
 
         if (adapter.Metadata.RequiresModel && resolvedModel is null)
         {
@@ -787,6 +867,75 @@ public sealed class LaunchFlow
         }
 
         return resolvedModel;
+    }
+
+    /// <summary>
+    /// The effective model of either resolved case: the one the adapter will
+    /// plan from, whether the launch is stored or ad-hoc. Validation reads
+    /// this after qualification so it sees the same reference the harness
+    /// receives.
+    /// </summary>
+    private static string? ModelOf(LaunchResolution launch) => launch switch
+    {
+        LaunchResolution.ProviderCase stored => stored.Model,
+        LaunchResolution.AdHocCase adHoc => adHoc.Model,
+        _ => throw new InvalidOperationException(
+            $"unexpected launch resolution case '{launch.GetType().Name}'"),
+    };
+
+    /// <summary>
+    /// Whether the catalog lists the resolved model under its OpenAI provider.
+    /// Only this attribution unlocks the Codex <c>max</c>/<c>ultra</c> special
+    /// case; a model the catalog does not know is not attributed to anyone.
+    /// </summary>
+    private static bool IsAttributedToOpenAI(string modelId, AICatalog? catalog)
+    {
+        if (catalog is null || string.IsNullOrWhiteSpace(modelId))
+        {
+            return false;
+        }
+
+        int separator = modelId.IndexOf('/');
+        string bareId = separator > 0 ? modelId[(separator + 1)..] : modelId;
+
+        foreach ((string providerId, AIProviderInfo provider) in catalog.Providers)
+        {
+            bool openAIProvider = string.Equals(providerId, "openai", StringComparison.OrdinalIgnoreCase)
+                                  || string.Equals(provider.Name, "openai", StringComparison.OrdinalIgnoreCase);
+            if (!openAIProvider || provider.Models is null)
+            {
+                continue;
+            }
+
+            if (provider.Models.Any(model =>
+                    string.Equals(model.Id, modelId, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(model.Id, bareId, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(model.CanonicalModelId, modelId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The launch-time mechanisms are per harness and per mode: a GUI app has
+    /// none, and Kilo and OpenCode only accept a variant on their one-shot run
+    /// command. Every other CLI harness carries a standalone flag in both
+    /// modes.
+    /// </summary>
+    private static bool HasReasoningLevelMechanism(IHarnessAdapter adapter, bool print)
+    {
+        if (adapter.Metadata.Kind == HarnessKind.Gui)
+        {
+            return false;
+        }
+
+        string command = adapter.Metadata.CommandName;
+        bool runOnly = string.Equals(command, "kilo", StringComparison.OrdinalIgnoreCase)
+                       || string.Equals(command, "opencode", StringComparison.OrdinalIgnoreCase);
+        return !runOnly || print;
     }
 
     /// <summary>

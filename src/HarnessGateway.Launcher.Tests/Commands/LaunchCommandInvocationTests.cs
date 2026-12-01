@@ -61,6 +61,7 @@ public class LaunchCommandInvocationTests
 new FakeTerminalProbe(),
                 QualificationDeps.Cache(tempDir),
                 QualificationDeps.Qualifier,
+                QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
                 new ScriptedModelChoicePrompt(), new ApiKeyScrubList()));
         LaunchCommand launchCommand = new LaunchCommand(orchestrator, wizardAction);
         return (new RootCommand { launchCommand }, adapter, tempDir);

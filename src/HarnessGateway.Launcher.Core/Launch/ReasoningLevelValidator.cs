@@ -17,7 +17,7 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// catalog is the sole general authority, so an uncataloged model simply
 /// arrives here with no effort values and takes the warning path.
 /// </remarks>
-internal sealed class ReasoningLevelValidator
+public sealed class ReasoningLevelValidator
 {
     private const string ClaudeCodeCommandName = "claude-code";
     private const string ClaudeCodeAlias = "claude";

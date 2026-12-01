@@ -9,7 +9,7 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// catalog or flow dependency of its own, so the rules stay testable with
 /// hand-built inputs.
 /// </summary>
-internal sealed record ReasoningValidationInput(
+public sealed record ReasoningValidationInput(
     string HarnessCommandName,
     string ModelId,
     bool AttributedToOpenAI,

@@ -8,7 +8,7 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// <see cref="Warned"/> and <see cref="Refused"/> carry only the text the
 /// caller prints; the caller owns the warning prefix and the exit code.
 /// </summary>
-internal abstract record ReasoningValidationOutcome
+public abstract record ReasoningValidationOutcome
 {
     /// <summary>The level is known-good for this harness and model; launch with it.</summary>
     public sealed record Accepted : ReasoningValidationOutcome;

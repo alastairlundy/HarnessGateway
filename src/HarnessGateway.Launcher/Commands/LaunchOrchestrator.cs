@@ -144,6 +144,9 @@ public sealed class LaunchOrchestrator
         // The unlisted-model refusal reuses exit 3: no new exit code, the
         // README table keeps its size.
         LaunchRefusalKind.UnlistedModel => (int)LaunchExitCode.UnknownAgent,
+        // A reasoning level proven wrong is user-rectifiable in the same way:
+        // re-run with a supported value. No new exit code is appended.
+        LaunchRefusalKind.InvalidReasoningLevel => (int)LaunchExitCode.UnknownAgent,
         LaunchRefusalKind.ProviderBlockConflict => (int)LaunchExitCode.ConfigConflict,
         // GUI stops reuse the unavailable-harness family: a confirmation
         // nothing confirmed and a surface nothing can carry both mean this

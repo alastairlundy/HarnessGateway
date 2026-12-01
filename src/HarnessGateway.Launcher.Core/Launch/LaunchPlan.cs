@@ -5,7 +5,10 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// <summary>
 /// One launch: the harness process to spawn, the configuration actions that
 /// must land first, and an optional process the runner runs to completion
-/// before that spawn.
+/// before that spawn. The validated reasoning level rides as a standalone
+/// field for adapters to compose into their own mechanism; it is never a
+/// <see cref="ConfigurationAction"/> and never a launcher-process environment
+/// change.
 /// </summary>
 /// <remarks>
 /// The pre-launch process is deliberately not a <see cref="ConfigurationAction"/>:
@@ -18,4 +21,5 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// </remarks>
 public sealed record LaunchPlan(ProcessConfiguration Process,
     IReadOnlyList<ConfigurationAction> ConfigurationActions,
-    ProcessConfiguration? PreLaunchProcess = null);
+    ProcessConfiguration? PreLaunchProcess = null,
+    string? ReasoningLevel = null);

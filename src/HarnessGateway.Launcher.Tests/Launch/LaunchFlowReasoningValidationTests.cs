@@ -1,0 +1,434 @@
+using CliInvoke.Core;
+using HarnessGateway.Launcher.Core.Adapters;
+using HarnessGateway.Launcher.Core.Adapters.Abstractions;
+using HarnessGateway.Launcher.Core.Configuration;
+using HarnessGateway.Launcher.Core.Execution;
+using HarnessGateway.Launcher.Core.Launch;
+using HarnessGateway.Launcher.Core.Providers;
+using HarnessGateway.Launcher.Core.Providers.Models;
+using HarnessGateway.Launcher.Core.Settings;
+using HarnessGateway.Launcher.Core.Settings.Security;
+using HarnessGateway.Launcher.Tests.Fakes;
+using ModelsDotDevSharp;
+using ModelsDotDevSharp.Abstractions;
+
+namespace HarnessGateway.Launcher.Tests.Launch;
+
+/// <summary>
+/// Flow-level coverage for reasoning-level validation: it runs after model
+/// resolution and before planning or spawning, shares the qualification
+/// catalog read, refuses what the catalog proves wrong, warns and proceeds
+/// for everything else, and withholds the level from harnesses whose launch
+/// mode has no mechanism for one.
+/// </summary>
+public class LaunchFlowReasoningValidationTests
+{
+    private static readonly HashSet<ProtocolKind> AllProtocols =
+    [
+        ProtocolKind.OpenAiChat,
+        ProtocolKind.OpenAiResponses,
+        ProtocolKind.Anthropic,
+    ];
+
+    private static AICatalog Catalog(string providerId, string modelId, params string[] effortValues)
+    {
+        AICatalog catalog = new();
+        catalog.Providers[providerId] = new AIProviderInfo
+        {
+            Id = providerId,
+            Name = providerId,
+            Models =
+            [
+                new AIModelInfo
+                {
+                    Id = modelId,
+                    Name = modelId,
+                    ReasoningOptions = effortValues.Length == 0
+                        ? null
+                        : [new AIModelReasoningOption
+                        {
+                            Type = AIModelReasoningOptionType.Effort,
+                            Values = effortValues,
+                        }],
+                },
+            ],
+        };
+        return catalog;
+    }
+
+    private static (LaunchFlow Flow, RecordingRunner Runner, CountingCatalogRepository Repository,
+        RecordingAdapter Adapter, string TempDir) CreateFlow(
+        string harness,
+        AICatalog catalog,
+        string? savedDefault = null,
+        bool resolvesModelsInOwnCatalog = false)
+    {
+        string tempDir = Path.Combine(
+            Path.GetTempPath(), $"HarnessGateway-reasoning-{Guid.NewGuid():N}");
+        string settingsDir = Path.Combine(tempDir, "settings");
+        string backupsDir = Path.Combine(tempDir, "backups");
+        Directory.CreateDirectory(settingsDir);
+        Directory.CreateDirectory(backupsDir);
+
+        FakeSecureKeyStore keyStore = new();
+        SettingsStore settingsStore = new(settingsDir, keyStore);
+        settingsStore.Save(new LauncherSettings
+        {
+            Providers =
+            [
+                new Provider
+                {
+                    Name = "test-backend",
+                    BaseUri = new Uri("https://api.example.com/v1"),
+                    DefaultProtocol = ProtocolKind.OpenAiChat,
+                    DefaultModel = "gpt-5",
+                },
+            ],
+            DefaultProvider = "test-backend",
+            DefaultReasoningLevel = savedDefault ?? string.Empty,
+        });
+
+        CountingCatalogRepository repository = new(catalog);
+        CatalogCache cache = new(repository, TimeProvider.System,
+            Path.Combine(tempDir, "models-dev-catalog.json"));
+        RecordingAdapter adapter = new(harness, resolvesModelsInOwnCatalog);
+        RecordingRunner runner = new();
+
+        LaunchFlow flow = new(
+            settingsStore,
+            new BackupService(backupsDir),
+            runner,
+            [adapter],
+            keyStore,
+            new FakeGuiInstallDiscovery(),
+            new FakeRunningInstanceDetector(),
+            new FakeConfirmationPrompt(),
+            new ProtocolEmissionPlanner(),
+            new FakeTerminalProbe(),
+            cache,
+            QualificationDeps.Qualifier,
+            new ReasoningOptionsLookup(cache),
+            QualificationDeps.Validator,
+            new ScriptedModelChoicePrompt(),
+            new ApiKeyScrubList());
+
+        return (flow, runner, repository, adapter, tempDir);
+    }
+
+    private static LaunchRequest Request(
+        string harness,
+        string model = "gpt-5",
+        string? level = null,
+        bool print = false) =>
+        new(
+            harness,
+            null,
+            null,
+            null,
+            model,
+            [],
+            null,
+            Print: print,
+            PrintPrompt: print ? "hello" : null,
+            ReasoningLevel: level);
+
+    [Test]
+    public async Task A_catalog_contradiction_refuses_before_planning_or_spawning()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "pi", Catalog("openai", "gpt-5", "high", "medium"));
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("pi", level: "low")));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
+        await Assert.That(refusal.Message).Contains("not among the effort values");
+        await Assert.That(runner.Plans).IsEmpty();
+        await Assert.That(adapter.LastLaunch).IsNull();
+        await Assert.That(error).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_empty_level_refuses_before_planning_or_spawning()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "pi", Catalog("openai", "gpt-5", "high"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("pi", level: string.Empty));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
+        await Assert.That(refusal.Message).Contains("reasoning level is empty");
+        await Assert.That(runner.Plans).IsEmpty();
+        await Assert.That(adapter.LastLaunch).IsNull();
+    }
+
+    [Test]
+    public async Task Codex_max_on_a_non_OpenAI_model_refuses_before_spawning()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "codex", Catalog("anthropic", "claude-sonnet", "high"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(
+            Request("codex", model: "claude-sonnet", level: "max"));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
+        await Assert.That(refusal.Message).Contains("only on OpenAI models");
+        await Assert.That(runner.Plans).IsEmpty();
+        await Assert.That(adapter.LastLaunch).IsNull();
+    }
+
+    [Test]
+    public async Task Codex_max_on_an_OpenAI_model_is_accepted_even_when_the_catalog_disagrees()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "codex", Catalog("openai", "gpt-5", "high"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("codex", level: "max"));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsEqualTo("max");
+        await Assert.That(runner.Plans.Count).IsEqualTo(1);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("max");
+    }
+
+    [Test]
+    public async Task An_uncataloged_model_warns_and_carries_the_level()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) =
+            CreateFlow("pi", new AICatalog());
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("pi", level: "high")));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(error).Contains("may not be supported");
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsEqualTo("high");
+        await Assert.That(runner.Plans.Count).IsEqualTo(1);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("high");
+    }
+
+    [Test]
+    public async Task A_validated_level_reaches_the_plan_in_print_mode()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, _, _) = CreateFlow(
+            "pi", Catalog("openai", "gpt-5", "high"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(
+            Request("pi", level: "high", print: true));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(runner.Plans.Count).IsEqualTo(1);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("high");
+        await Assert.That(runner.Modes).IsEquivalentTo(["without-timeout"]);
+    }
+
+    [Test]
+    public async Task Kilo_interactive_warns_and_never_receives_a_level()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "kilo", Catalog("openai", "gpt-5", "high"));
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("kilo", level: "high")));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(error).Contains("has no launch-time mechanism");
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsNull();
+        await Assert.That(runner.Plans.Count).IsEqualTo(1);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsNull();
+    }
+
+    [Test]
+    public async Task OpenCode_interactive_warns_and_never_receives_a_level()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "opencode", Catalog("openai", "gpt-5", "high"));
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("opencode", level: "high")));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(error).Contains("has no launch-time mechanism");
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsNull();
+        await Assert.That(runner.Plans.Count).IsEqualTo(1);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsNull();
+    }
+
+    [Test]
+    public async Task Kilo_print_receives_the_level()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, _, _) = CreateFlow(
+            "kilo", Catalog("openai", "gpt-5", "high"));
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("kilo", level: "high", print: true)));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(error).DoesNotContain("has no launch-time mechanism");
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("high");
+    }
+
+    [Test]
+    public async Task A_saved_default_is_applied_when_the_invocation_carries_no_level()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, string tempDir) =
+            CreateFlow("pi", Catalog("openai", "gpt-5", "high"), savedDefault: "high");
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("pi"));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsEqualTo("high");
+        await Assert.That(runner.Plans.Count).IsEqualTo(1);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("high");
+
+        SettingsStore store = new(Path.Combine(tempDir, "settings"), new FakeSecureKeyStore());
+        await Assert.That((await store.LoadAsync()).DefaultReasoningLevel).IsEqualTo("high");
+    }
+
+    [Test]
+    public async Task A_per_run_level_overrides_the_saved_default()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "pi", Catalog("openai", "gpt-5", "high"), savedDefault: "low");
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("pi", level: "high"));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsEqualTo("high");
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("high");
+    }
+
+    [Test]
+    public async Task A_saved_default_is_validated_like_any_other_level()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "pi", Catalog("openai", "gpt-5", "high"), savedDefault: "low");
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("pi"));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
+        await Assert.That(runner.Plans).IsEmpty();
+        await Assert.That(adapter.LastLaunch).IsNull();
+    }
+
+    [Test]
+    public async Task Qualification_and_validation_share_one_catalog_fetch()
+    {
+        (LaunchFlow flow, RecordingRunner runner, CountingCatalogRepository repository,
+            RecordingAdapter adapter, _) = CreateFlow(
+            "pi", Catalog("openai", "gpt-5", "high"), resolvesModelsInOwnCatalog: true);
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("pi", level: "high"));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(repository.Calls).IsEqualTo(1);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("high");
+        await Assert.That(ModelOf(adapter.LastLaunch!.Launch)).IsEqualTo("openai/gpt-5");
+    }
+
+    [Test]
+    public async Task No_level_and_no_qualification_needs_no_catalog_fetch()
+    {
+        (LaunchFlow flow, RecordingRunner runner, CountingCatalogRepository repository, _, _) =
+            CreateFlow("pi", Catalog("openai", "gpt-5", "high"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("pi"));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(repository.Calls).IsEqualTo(0);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsNull();
+    }
+
+    private static string? ModelOf(LaunchResolution launch) => launch switch
+    {
+        LaunchResolution.ProviderCase stored => stored.Model,
+        LaunchResolution.AdHocCase adHoc => adHoc.Model,
+        _ => throw new InvalidOperationException($"unexpected case '{launch.GetType().Name}'"),
+    };
+
+    private sealed class CountingCatalogRepository(AICatalog catalog) : ICatalogRepository
+    {
+        public int Calls { get; private set; }
+
+        public Task<AICatalog> GetCatalogAsync(CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return Task.FromResult(catalog);
+        }
+    }
+
+    private sealed class RecordingRunner : ILaunchRunner
+    {
+        public List<LaunchPlan> Plans { get; } = [];
+
+        public List<string> Modes { get; } = [];
+
+        public Task<int> RunAsync(LaunchPlan plan, CancellationToken cancellationToken = default) =>
+            Record(plan, "buffered");
+
+        public Task<int> RunWithoutTimeoutAsync(
+            LaunchPlan plan, CancellationToken cancellationToken = default) =>
+            Record(plan, "without-timeout");
+
+        public Task<int> RunInteractiveAsync(
+            LaunchPlan plan, CancellationToken cancellationToken = default) =>
+            Record(plan, "interactive");
+
+        public int Handoff(LaunchPlan plan) => 0;
+
+        private Task<int> Record(LaunchPlan plan, string mode)
+        {
+            Plans.Add(plan);
+            Modes.Add(mode);
+            return Task.FromResult(0);
+        }
+    }
+
+    private sealed class RecordingAdapter(
+        string commandName, bool resolvesModelsInOwnCatalog = false)
+        : IHarnessAdapter, INonInteractiveLaunchAdapter
+    {
+        public HarnessMetadata Metadata { get; } = new(
+            $"{commandName} Test Harness",
+            commandName,
+            [],
+            HarnessKind.Cli,
+            RequiresModel: false,
+            InstallHint: "<install hint>",
+            DetectionCommand: $"{commandName} --version",
+            [],
+            AllProtocols,
+            new HashSet<ConfigurationSurface>(),
+            [],
+            ResolvesModelsInOwnCatalog: resolvesModelsInOwnCatalog);
+
+        public ResolvedLaunch? LastLaunch { get; private set; }
+
+        public Task<AvailabilityResult> IsAvailableAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(AvailabilityResult.Found);
+
+        public Task<LaunchPlan> PlanLaunchAsync(
+            ResolvedLaunch request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Plan(request));
+
+        public Task<LaunchPlan> PlanNonInteractiveAsync(
+            ResolvedLaunch request, string prompt, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Plan(request));
+
+        private LaunchPlan Plan(ResolvedLaunch request)
+        {
+            LastLaunch = request;
+            return new LaunchPlan(
+                new ProcessConfiguration("test")
+                {
+                    WorkingDirectoryPath = request.WorkingDirectory,
+                    OutputRedirection = true,
+                },
+                []);
+        }
+    }
+}

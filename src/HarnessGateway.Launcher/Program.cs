@@ -127,6 +127,8 @@ services.AddSingleton(serviceProvider => new LaunchFlow(
     serviceProvider.GetRequiredService<ITerminalProbe>(),
     serviceProvider.GetRequiredService<CatalogCache>(),
     serviceProvider.GetRequiredService<ModelQualifier>(),
+    serviceProvider.GetRequiredService<ReasoningOptionsLookup>(),
+    serviceProvider.GetRequiredService<ReasoningLevelValidator>(),
     serviceProvider.GetRequiredService<IModelChoicePrompt>(),
     serviceProvider.GetRequiredService<IApiKeyScrubList>()));
 services.AddSingleton(serviceProvider =>

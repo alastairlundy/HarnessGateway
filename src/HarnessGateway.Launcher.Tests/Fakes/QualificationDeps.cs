@@ -1,10 +1,11 @@
+using HarnessGateway.Launcher.Core.Launch;
 using HarnessGateway.Launcher.Core.Providers.Models;
 using ModelsDotDevSharp;
 
 namespace HarnessGateway.Launcher.Tests.Fakes;
 
 /// <summary>
-/// The three qualification collaborators every <see cref="Core.Launch.LaunchFlow"/>
+/// The catalog and reasoning collaborators every <see cref="LaunchFlow"/>
 /// construction needs. Flows whose adapters do not declare the own-catalog
 /// capability never consult the cache, but the dependencies are still supplied
 /// explicitly so a missing composition cannot be hidden by a default value.
@@ -20,4 +21,11 @@ public static class QualificationDeps
             Path.Combine(tempDir, "models-dev-catalog.json"));
 
     public static ModelQualifier Qualifier { get; } = new();
+
+    // The flow calls the catalog-resolved lookup overload, so this instance's
+    // own cache is never read; it still keeps the composition explicit.
+    public static ReasoningOptionsLookup Lookup(string tempDir, AICatalog? catalog = null) =>
+        new(Cache(tempDir, catalog));
+
+    public static ReasoningLevelValidator Validator { get; } = new();
 }
