@@ -388,6 +388,10 @@ public class CatalogCacheTests
             AIModelReasoningOption? reasoningOption = model.ReasoningOptions?.FirstOrDefault();
             await Assert.That(reasoningOption).IsNotNull();
             await Assert.That(reasoningOption!.Type).IsEqualTo(AIModelReasoningOptionType.Effort);
+            await Assert.That(reasoningOption.Values).IsNotNull();
+            await Assert.That(reasoningOption.Values!.Count).IsEqualTo(2);
+            await Assert.That(reasoningOption.Values![0]).IsEqualTo("low");
+            await Assert.That(reasoningOption.Values![1]).IsEqualTo("medium");
 
             await Assert.That(catalog.Models.Count).IsEqualTo(1);
             await Assert.That(catalog.Models.ContainsKey("anthropic/claude-sonnet-4-5")).IsTrue();
@@ -476,9 +480,12 @@ public class CatalogCacheTests
         services.AddSingleton(serviceProvider => new CatalogCache(
             serviceProvider.GetRequiredService<ICatalogRepository>(),
             TimeProvider.System));
+        services.AddSingleton(serviceProvider => new ReasoningOptionsLookup(
+            serviceProvider.GetRequiredService<CatalogCache>()));
         using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(provider.GetRequiredService<ICatalogRepository>()).IsNotNull();
         await Assert.That(provider.GetRequiredService<CatalogCache>()).IsNotNull();
+        await Assert.That(provider.GetRequiredService<ReasoningOptionsLookup>()).IsNotNull();
     }
 }

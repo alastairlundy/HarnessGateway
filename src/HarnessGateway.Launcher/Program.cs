@@ -96,6 +96,11 @@ services.AddSingleton(serviceProvider => new CatalogCache(
     TimeProvider.System));
 services.AddSingleton<ModelQualifier>();
 
+// The shared effort-values query sits beside the catalog services: both
+// the wizard's level prompt and the launch-side validator read the same
+// cached snapshot through this one instance.
+services.AddSingleton(serviceProvider => new ReasoningOptionsLookup(
+    serviceProvider.GetRequiredService<CatalogCache>()));
 // The reasoning-level rules live in their own validator so launch refusals
 // and warnings are decided in one place; the flow hands it resolved data
 // only, so this registration is the sole wiring it needs.
