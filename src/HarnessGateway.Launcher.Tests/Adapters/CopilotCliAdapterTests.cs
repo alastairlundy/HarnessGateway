@@ -15,7 +15,8 @@ public class CopilotCliAdapterTests
         string? apiKey = "sk-test",
         bool adHoc = false,
         IProtocolEmissionPlanner? planner = null,
-        string baseUriText = "https://api.example.com/v1")
+        string baseUriText = "https://api.example.com/v1",
+        string? reasoningLevel = null)
     {
         Uri baseUri = new(baseUriText);
         Provider provider = new()
@@ -38,7 +39,8 @@ public class CopilotCliAdapterTests
             launch,
             apiKey,
             Path.GetTempPath(),
-            planner ?? new ProtocolEmissionPlanner());
+            planner ?? new ProtocolEmissionPlanner(),
+            reasoningLevel);
     }
 
     [Test]
@@ -294,5 +296,47 @@ public class CopilotCliAdapterTests
         // model keeps its global slot beside it.
         await Assert.That(plan.Process.ArgumentList).IsEquivalentTo(
             ["--model", "gpt-4", "-p", "fix the failing test"]);
+    }
+
+    [Test]
+    public async Task PlanLaunch_appends_the_primary_reasoning_effort_flag()
+    {
+        CopilotCliAdapter adapter = new CopilotCliAdapter();
+        ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+        LaunchPlan plan = await adapter.PlanLaunchAsync(request);
+
+        // --reasoning-effort is the primary spelling; --effort is only an
+        // alias this launcher never emits.
+        await Assert.That(plan.Process.ArgumentList)
+            .IsEquivalentTo(["--model", "gpt-4", "--reasoning-effort", "high"]);
+        await Assert.That(plan.Process.ArgumentList).DoesNotContain("--effort");
+    }
+
+    [Test]
+    public async Task PlanNonInteractive_appends_the_primary_reasoning_effort_flag()
+    {
+        CopilotCliAdapter adapter = new CopilotCliAdapter();
+        ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+        LaunchPlan plan = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+        await Assert.That(plan.Process.ArgumentList).IsEquivalentTo(
+            ["--model", "gpt-4", "-p", "fix the failing test", "--reasoning-effort", "high"]);
+        await Assert.That(plan.Process.ArgumentList).DoesNotContain("--effort");
+    }
+
+    [Test]
+    public async Task Plans_without_a_reasoning_level_leave_arguments_unchanged()
+    {
+        CopilotCliAdapter adapter = new CopilotCliAdapter();
+        ResolvedLaunch request = CreateRequest();
+
+        LaunchPlan interactive = await adapter.PlanLaunchAsync(request);
+        LaunchPlan print = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+        await Assert.That(interactive.Process.ArgumentList).IsEquivalentTo(["--model", "gpt-4"]);
+        await Assert.That(print.Process.ArgumentList)
+            .IsEquivalentTo(["--model", "gpt-4", "-p", "fix the failing test"]);
     }
 }

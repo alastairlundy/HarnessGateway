@@ -96,6 +96,14 @@ public sealed class CopilotCliAdapter : IHarnessAdapter, INonInteractiveLaunchAd
             args.Add(printPrompt);
         }
 
+        if (request.ReasoningLevel is { Length: > 0 } level)
+        {
+            // --reasoning-effort is the primary spelling; --effort is only
+            // an alias and is never emitted. Both modes take the flag.
+            args.Add("--reasoning-effort");
+            args.Add(level);
+        }
+
         ProcessConfiguration config = new("copilot")
         {
             ArgumentList = args,

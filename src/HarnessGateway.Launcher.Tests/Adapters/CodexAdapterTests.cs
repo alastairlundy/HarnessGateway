@@ -48,7 +48,8 @@ public class CodexAdapterTests
         string? apiKey = "sk-test",
         string baseUri = "https://api.example.com/v1",
         bool adHoc = false,
-        IProtocolEmissionPlanner? planner = null)
+        IProtocolEmissionPlanner? planner = null,
+        string? reasoningLevel = null)
     {
         Uri baseAddress = new(baseUri);
         Provider provider = new()
@@ -71,7 +72,8 @@ public class CodexAdapterTests
             launch,
             apiKey,
             Path.GetTempPath(),
-            planner ?? new ProtocolEmissionPlanner());
+            planner ?? new ProtocolEmissionPlanner(),
+            reasoningLevel);
     }
 
     private static (string TempDir, string CodexHome, string ConfigPath) CreateCodexHome()
@@ -681,6 +683,71 @@ public class CodexAdapterTests
             // stopping the shared daemon would buy nothing and would
             // disturb whatever else is attached to it.
             await Assert.That(plan.PreLaunchProcess).IsNull();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task PlanLaunch_appends_the_reasoning_override_as_two_argv_elements()
+    {
+        (string tempDir, string codexHome, _) = CreateCodexHome();
+        try
+        {
+            CodexAdapter adapter = CreateAdapter(codexHome);
+            ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+            LaunchPlan plan = await adapter.PlanLaunchAsync(request);
+
+            // The installed CLI has no dedicated effort flag: -c and its
+            // value are separate argv elements, and the value stays whole.
+            await Assert.That(plan.Process.ArgumentList)
+                .IsEquivalentTo(["-c", "model_reasoning_effort=high"]);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task PlanNonInteractive_appends_the_reasoning_override_to_exec()
+    {
+        (string tempDir, string codexHome, _) = CreateCodexHome();
+        try
+        {
+            CodexAdapter adapter = CreateAdapter(codexHome);
+            ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+            LaunchPlan plan = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+            await Assert.That(plan.Process.ArgumentList).IsEquivalentTo(
+                ["exec", "--skip-git-repo-check", "fix the failing test", "-c", "model_reasoning_effort=high"]);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Plans_without_a_reasoning_level_leave_arguments_unchanged()
+    {
+        (string tempDir, string codexHome, _) = CreateCodexHome();
+        try
+        {
+            CodexAdapter adapter = CreateAdapter(codexHome);
+            ResolvedLaunch request = CreateRequest();
+
+            LaunchPlan interactive = await adapter.PlanLaunchAsync(request);
+            LaunchPlan print = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+            await Assert.That(interactive.Process.ArgumentList).IsEmpty();
+            await Assert.That(interactive.Process.Arguments).IsEqualTo(string.Empty);
+            await Assert.That(print.Process.ArgumentList)
+                .IsEquivalentTo(["exec", "--skip-git-repo-check", "fix the failing test"]);
         }
         finally
         {

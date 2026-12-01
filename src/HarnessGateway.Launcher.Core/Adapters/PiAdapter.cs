@@ -87,6 +87,27 @@ public sealed class PiAdapter : IHarnessAdapter, INonInteractiveLaunchAdapter
         Dictionary<string, string?> envVars = new(StringComparer.Ordinal);
         EmissionMerge.MergeInto(envVars, emission, request.ApiKey);
 
+        ProcessConfiguration config = new("pi")
+        {
+            ArgumentList = BuildArguments(model, printPrompt, request.ReasoningLevel),
+            WorkingDirectoryPath = request.WorkingDirectory,
+            OutputRedirection = true,
+            EnvironmentVariables = envVars,
+        };
+
+        return new LaunchPlan(config, []);
+    }
+
+    /// <summary>
+    /// The argv for either mode: the optional model flag, then pi's boolean
+    /// -p print flag with its prompt positional, then --thinking in both
+    /// modes. The provider/model:level shorthand stays unused.
+    /// </summary>
+    private static List<string> BuildArguments(
+        string? model,
+        string? printPrompt,
+        string? reasoningLevel)
+    {
         List<string> args = [];
         if (model is { Length: > 0 })
         {
@@ -104,15 +125,13 @@ public sealed class PiAdapter : IHarnessAdapter, INonInteractiveLaunchAdapter
             args.Add(printPrompt);
         }
 
-        ProcessConfiguration config = new("pi")
+        if (reasoningLevel is { Length: > 0 })
         {
-            ArgumentList = args,
-            WorkingDirectoryPath = request.WorkingDirectory,
-            OutputRedirection = true,
-            EnvironmentVariables = envVars,
-        };
+            args.Add("--thinking");
+            args.Add(reasoningLevel);
+        }
 
-        return new LaunchPlan(config, []);
+        return args;
     }
 
     internal static async Task<AvailabilityResult> DetectOnPath(string command, CancellationToken cancellationToken)

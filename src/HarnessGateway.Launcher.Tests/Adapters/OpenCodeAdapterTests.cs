@@ -14,7 +14,8 @@ public class OpenCodeAdapterTests
         string? apiKey = "sk-test",
         bool adHoc = false,
         IProtocolEmissionPlanner? planner = null,
-        string baseUriText = "https://api.example.com/v1")
+        string baseUriText = "https://api.example.com/v1",
+        string? reasoningLevel = null)
     {
         Uri baseUri = new(baseUriText);
         Provider provider = new()
@@ -37,7 +38,8 @@ public class OpenCodeAdapterTests
             launch,
             apiKey,
             Path.GetTempPath(),
-            planner ?? new ProtocolEmissionPlanner());
+            planner ?? new ProtocolEmissionPlanner(),
+            reasoningLevel);
     }
 
     [Test]
@@ -333,5 +335,52 @@ public class OpenCodeAdapterTests
         // provider and model plans exactly as the interactive launch does.
         await Assert.That(plan.Process.EnvironmentVariables)
             .ContainsKey("OPENCODE_CONFIG_CONTENT");
+    }
+
+    [Test]
+    public async Task PlanNonInteractive_appends_the_variant_to_the_run_command()
+    {
+        OpenCodeAdapter adapter = new OpenCodeAdapter();
+        ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+        LaunchPlan plan = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+        // --variant is a run-command flag: the model selector's fused
+        // model#variant spelling stays unused.
+        await Assert.That(plan.Process.ArgumentList).IsEquivalentTo(
+            ["run", "--standalone", "fix the failing test", "--variant", "high"]);
+        string? config = plan.Process.EnvironmentVariables["OPENCODE_CONFIG_CONTENT"];
+        await Assert.That(config).Contains("\"model\":\"openai/gpt-4\"");
+        await Assert.That(config).DoesNotContain("gpt-4#high");
+    }
+
+    [Test]
+    public async Task PlanLaunch_ignores_a_reasoning_level_in_the_interactive_plan()
+    {
+        OpenCodeAdapter adapter = new OpenCodeAdapter();
+        ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+        LaunchPlan plan = await adapter.PlanLaunchAsync(request);
+
+        // The root/TUI command has no slot for the variant; a carried
+        // level must not appear on its argv or in its model config.
+        await Assert.That(plan.Process.ArgumentList).IsEquivalentTo(["--standalone"]);
+        await Assert.That(plan.Process.Arguments).IsEqualTo(string.Empty);
+        string? config = plan.Process.EnvironmentVariables["OPENCODE_CONFIG_CONTENT"];
+        await Assert.That(config).DoesNotContain("#high");
+    }
+
+    [Test]
+    public async Task Plans_without_a_reasoning_level_leave_arguments_unchanged()
+    {
+        OpenCodeAdapter adapter = new OpenCodeAdapter();
+        ResolvedLaunch request = CreateRequest();
+
+        LaunchPlan interactive = await adapter.PlanLaunchAsync(request);
+        LaunchPlan print = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+        await Assert.That(interactive.Process.ArgumentList).IsEquivalentTo(["--standalone"]);
+        await Assert.That(print.Process.ArgumentList)
+            .IsEquivalentTo(["run", "--standalone", "fix the failing test"]);
     }
 }

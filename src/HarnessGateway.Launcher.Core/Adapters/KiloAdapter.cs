@@ -92,7 +92,7 @@ public sealed class KiloAdapter : IHarnessAdapter, INonInteractiveLaunchAdapter
 
         ProcessConfiguration config = new("kilo")
         {
-            ArgumentList = BuildArguments(printPrompt, modelRef),
+            ArgumentList = BuildArguments(printPrompt, modelRef, request.ReasoningLevel),
             WorkingDirectoryPath = request.WorkingDirectory,
             OutputRedirection = true,
             EnvironmentVariables = envVars,
@@ -194,9 +194,14 @@ public sealed class KiloAdapter : IHarnessAdapter, INonInteractiveLaunchAdapter
     /// <c>kilo run</c> takes the message as its positional and its own
     /// -m/--model flag, so the model goes after <c>run</c> there. The
     /// message is last, as one ArgumentList entry: the process library
-    /// keeps it a single argv element whatever it contains.
+    /// keeps it a single argv element whatever it contains. The reasoning
+    /// level is appended as --variant only on <c>kilo run</c>; the global
+    /// interactive argv never carries one.
     /// </summary>
-    private static List<string> BuildArguments(string? printPrompt, string? model)
+    private static List<string> BuildArguments(
+        string? printPrompt,
+        string? model,
+        string? reasoningLevel)
     {
         List<string> args = [];
 
@@ -210,6 +215,14 @@ public sealed class KiloAdapter : IHarnessAdapter, INonInteractiveLaunchAdapter
             }
 
             args.Add(printPrompt);
+            if (reasoningLevel is { Length: > 0 })
+            {
+                // --variant is Kilo's standalone selector for a run; the
+                // interactive TUI has no launch-time flag for it, so only
+                // this branch composes the level.
+                args.Add("--variant");
+                args.Add(reasoningLevel);
+            }
         }
         else if (model is { Length: > 0 })
         {
