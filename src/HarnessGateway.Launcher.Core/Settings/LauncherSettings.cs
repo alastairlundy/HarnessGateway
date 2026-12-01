@@ -19,6 +19,16 @@ public sealed record LauncherSettings
     [JsonPropertyName("defaultProvider")]
     public string DefaultProvider { get; init; } = string.Empty;
 
+    /// <summary>
+    /// The launcher-wide reasoning level saved by <c>--persist reasoning</c> or
+    /// <c>config set defaultReasoningLevel</c>. A plain value only: the launcher
+    /// applies it when a launch carries no per-run level, and writes that
+    /// precedence rule elsewhere. Older builds that ignore unknown keys keep
+    /// loading a file that carries it.
+    /// </summary>
+    [JsonPropertyName("defaultReasoningLevel")]
+    public string DefaultReasoningLevel { get; init; } = string.Empty;
+
     [JsonPropertyName("schemaVersion")]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 }

@@ -17,8 +17,8 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// runner fault, config-write fault, cancellation - attempts the restore, and
 /// only <c>--persist config</c> opts out. A restore fault folds to
 /// <see cref="LaunchFailed"/> with <see cref="LaunchFailureKind.Unexpected"/>
-/// (exit 7 upstream) and skips the model persist, which runs strictly after
-/// the try/finally statement.
+/// (exit 7 upstream) and skips the model and reasoning persists, which run
+/// strictly after the try/finally statement.
 /// </summary>
 /// <remarks>
 /// Concrete by design - collaborators come in through the constructor, no
@@ -476,6 +476,18 @@ public sealed class LaunchFlow
                 PersistDefaultModel(settings, selected.Provider.Name, resolvedModel);
             }
 
+            // --persist reasoning saves the level this invocation carried as a
+            // launcher-settings value. It shares the post-restore ordering (and
+            // the no-backup-marker rule) with the model save, but needs neither
+            // a provider entry nor a config file: a launch with no level writes
+            // nothing. The per-run-over-default-over-harness-default precedence
+            // is applied by the caller, not here.
+            if (request.Persist.Contains("reasoning", StringComparer.OrdinalIgnoreCase)
+                && request.ReasoningLevel is { Length: > 0 })
+            {
+                PersistDefaultReasoningLevel(settings, request.ReasoningLevel);
+            }
+
             return new LaunchCompleted(completed);
         }
         catch (UnsupportedSettingsSchemaException ex)
@@ -849,5 +861,21 @@ public sealed class LaunchFlow
 
         settings.Providers[index] = settings.Providers[index] with { DefaultModel = model };
         _settingsStore.Save(settings);
+    }
+
+    /// <summary>
+    /// Writes the launcher-wide reasoning default through the same typed-key
+    /// setter the config verb uses, so both write paths share one validation
+    /// and one on-disk shape. This is a settings write: no backup marker and no
+    /// self-heal involvement, unlike the harness config actions the restore
+    /// guarantee covers.
+    /// </summary>
+    private void PersistDefaultReasoningLevel(LauncherSettings settings, string level)
+    {
+        ConfigKeyResult written = ConfigKeyResolver.Set(settings, "defaultReasoningLevel", level);
+        if (written.IsSuccess && written.Settings is not null)
+        {
+            _settingsStore.Save(written.Settings);
+        }
     }
 }

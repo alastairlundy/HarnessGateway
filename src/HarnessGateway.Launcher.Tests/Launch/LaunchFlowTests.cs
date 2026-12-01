@@ -547,6 +547,78 @@ new FakeTerminalProbe(),
         }
     }
 
+    [Test]
+    public async Task ExecuteAsync_persist_reasoning_saves_the_level_the_invocation_used()
+    {
+        (LaunchFlow flow, string tempDir, string settingsDir, string backupsDir) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"));
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, null, ["reasoning"], null,
+                    ReasoningLevel: "high"));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("high");
+            // This is a launcher-settings write: no BackupService marker and no
+            // self-heal involvement, unlike a harness config file write.
+            await Assert.That(Directory.GetFiles(backupsDir, "*.json")).IsEmpty();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task ExecuteAsync_persist_reasoning_without_a_level_writes_nothing()
+    {
+        (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"));
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, null, ["reasoning"], null));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo(string.Empty);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task ExecuteAsync_persist_reasoning_coexists_with_config_and_model()
+    {
+        (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"));
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, "gpt-5",
+                    ["config", "model", "reasoning"], null, ReasoningLevel: "medium"));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("medium");
+            await Assert.That(saved.Providers[0].DefaultModel).IsEqualTo("gpt-5");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
     // --- Pair rule and resolution refusals ---
 
     [Test]
@@ -2074,7 +2146,7 @@ new FakeTerminalProbe(),
             ",",
             properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         await Assert.That(declaredNames).IsEqualTo(
-            "CleanEnv,ConfirmRunning,Endpoint,Harness,Model,NonInteractive,Persist,Print,PrintPrompt,Protocol,ProviderName,SessionKey");
+            "CleanEnv,ConfirmRunning,Endpoint,Harness,Model,NonInteractive,Persist,Print,PrintPrompt,Protocol,ProviderName,ReasoningLevel,SessionKey");
 
         await Assert.That(
             properties.Any(p => typeof(Provider).IsAssignableFrom(p.PropertyType))).IsFalse();

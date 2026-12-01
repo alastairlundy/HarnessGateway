@@ -43,6 +43,13 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// key) are kept. Absent the flag the child inherits everything, unchanged.
 /// The launcher's own environment is never touched either way.
 /// </param>
+/// <param name="ReasoningLevel">
+/// The reasoning level this invocation carries, or <c>null</c> when it gave
+/// none. A plain per-run value: the flow saves it to the settings key when
+/// <c>--persist reasoning</c> was requested, and the launcher applies the
+/// saved default on later launches. Whether a level is applied at all is
+/// decided downstream, not here.
+/// </param>
 public sealed record LaunchRequest(
     string Harness,
     string? ProviderName,
@@ -55,4 +62,5 @@ public sealed record LaunchRequest(
     bool Print = false,
     string? PrintPrompt = null,
     bool NonInteractive = false,
-    bool CleanEnv = false);
+    bool CleanEnv = false,
+    string? ReasoningLevel = null);

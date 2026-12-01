@@ -42,7 +42,7 @@ public sealed class LaunchCommand : Command
 
     public static readonly Option<string[]> PersistOption = new("--persist")
     {
-        Description = "Persist settings after launch: 'config' to suppress restore, 'model' to save default model",
+        Description = "Persist settings after launch: 'config' to suppress restore, 'model' to save default model, 'reasoning' to save default reasoning level",
         AllowMultipleArgumentsPerToken = true,
     };
 
@@ -138,9 +138,9 @@ public sealed class LaunchCommand : Command
                     foreach (string part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
                     {
                         string trimmed = part.Trim();
-                        if (trimmed is not ("config" or "model"))
+                        if (trimmed is not ("config" or "model" or "reasoning"))
                         {
-                            result.AddError($"Invalid persist value '{trimmed}'. Must be one of: config, model");
+                            result.AddError($"Invalid persist value '{trimmed}'. Must be one of: config, model, reasoning");
                         }
                     }
                 }
@@ -272,7 +272,7 @@ public sealed class LaunchCommand : Command
             foreach (string part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
             {
                 string trimmed = part.Trim();
-                if (trimmed is "config" or "model")
+                if (trimmed is "config" or "model" or "reasoning")
                 {
                     result.Add(trimmed);
                 }
