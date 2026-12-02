@@ -201,6 +201,25 @@ public class LaunchFlowReasoningValidationTests
     }
 
     [Test]
+    public async Task An_empty_level_refuses_even_without_a_launch_time_mechanism()
+    {
+        // Kilo interactive has no mechanism, so the validator never runs for
+        // it. The empty check must still refuse rather than warn and launch.
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "kilo", Catalog("openai", "gpt-5", "high"));
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("kilo", level: string.Empty)));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
+        await Assert.That(refusal.Message).Contains("reasoning level is empty");
+        await Assert.That(error).IsEmpty();
+        await Assert.That(runner.Plans).IsEmpty();
+        await Assert.That(adapter.LastLaunch).IsNull();
+    }
+
+    [Test]
     public async Task Codex_max_on_a_non_OpenAI_model_refuses_before_spawning()
     {
         (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(

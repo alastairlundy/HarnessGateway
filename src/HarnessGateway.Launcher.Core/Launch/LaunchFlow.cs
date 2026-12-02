@@ -293,6 +293,17 @@ public sealed class LaunchFlow
             bool qualificationNeeded = resolvedModel is not null
                                        && adapter.Metadata.ResolvesModelsInOwnCatalog;
 
+            // An explicitly empty level is refused for every harness,
+            // including ones with no launch-time mechanism: the validator's
+            // empty check sits behind the gate below, so without this it
+            // would warn and launch instead of refusing.
+            if (requestedLevel is { Length: 0 })
+            {
+                return new LaunchRefused(
+                    LaunchRefusalKind.InvalidReasoningLevel,
+                    ReasoningLevelValidator.EmptyLevelMessage(adapter.Metadata.CommandName));
+            }
+
             // A level a harness cannot apply is dropped before any catalog
             // read. Validating it could only warn or refuse on a value the
             // launcher discards anyway, so the fetch would buy nothing.

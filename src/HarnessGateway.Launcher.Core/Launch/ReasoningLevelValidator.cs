@@ -40,8 +40,7 @@ public sealed class ReasoningLevelValidator
         if (input.Level.Length == 0)
         {
             return new ReasoningValidationOutcome.Refused(
-                $"Refusing to launch {input.HarnessCommandName}: the reasoning level is empty. " +
-                "Omit the reasoning option or pass a level.");
+                EmptyLevelMessage(input.HarnessCommandName));
         }
 
         // Claude Code's ultracode is known-valid by vendor documentation,
@@ -93,6 +92,15 @@ public sealed class ReasoningLevelValidator
             $"Reasoning level '{input.Level}' may not be supported by model '{input.ModelId}' " +
             "on this harness; the models.dev catalog has no effort values for it. Launching anyway.");
     }
+
+    /// <summary>
+    /// The one empty-level refusal, shared with the launch flow's check
+    /// that runs before the mechanism gate: a harness with no launch-time
+    /// mechanism would otherwise warn and launch instead of refusing.
+    /// </summary>
+    public static string EmptyLevelMessage(string harnessCommandName) =>
+        $"Refusing to launch {harnessCommandName}: the reasoning level is empty. " +
+        "Omit the reasoning option or pass a level.";
 
     private static bool IsLevel(string level, string knownLevel) =>
         string.Equals(level, knownLevel, StringComparison.OrdinalIgnoreCase);
