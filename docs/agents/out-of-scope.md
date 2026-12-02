@@ -26,7 +26,7 @@ Proposed, considered, and deliberately rejected behaviors for the `harnessgatewa
 
 - **Short flags are accepted on a case-by-case basis.** There is no blanket refusal: `-m` (model), `-p` (print), and `-r` (reasoning) ship.
 - **A second `--version` option on the root command.** `RootCommand` ships a standard `--version`; its built-in symbol wins the token, so a duplicate option silently never runs. The built-in option's action is re-pointed at the Launcher assembly instead, so the flag reports this build's identity whichever host parsed the command.
-- **Additional `--persist` value types** beyond `config` and `model`. The family is deliberately closed rather than left open; any future expansion is a new decision, not a silent enum extension.
+- **Additional `--persist` value types** beyond `config`, `model`, and `reasoning`. The family is deliberately closed rather than left open; any future expansion is a new decision, not a silent enum extension.
 - **Provider-selection persistence.** A `--provider` launch persists nothing about its selection; changing the default provider is `config set defaultProvider`'s job, keeping one verb per settings mutation.
 - **A `provider switch` verb.** The default pointer has exactly one write path, `config set defaultProvider <name>` (name validation, confirmation output, exit 8 on an unresolvable name). `provider switch` duplicated that mutation and was removed before the first release. Re-adding a second pointer-write path is a new decision.
 
