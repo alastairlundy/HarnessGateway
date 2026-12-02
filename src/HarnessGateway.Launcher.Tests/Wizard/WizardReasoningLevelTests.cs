@@ -5,6 +5,7 @@ using HarnessGateway.Launcher.Tests.Fakes;
 using HarnessGateway.Launcher.Wizard;
 using HarnessGateway.Launcher.Wizard.Models;
 using ModelsDotDevSharp;
+using ModelsDotDevSharp.Abstractions;
 
 namespace HarnessGateway.Launcher.Tests.Wizard;
 
@@ -19,6 +20,7 @@ public class WizardReasoningLevelTests
     private const string LevelPrompt = "Reasoning level:";
     private const string FreeTextPrompt = "Reasoning level (optional):";
     private const string NoLevel = "[none]";
+    private const string ManualLevel = "[manual]";
 
     private static string CreateTempDir()
     {
@@ -121,12 +123,15 @@ public class WizardReasoningLevelTests
             await Assert.That(levelIndex).IsEqualTo(modelIndex + 1);
 
             IReadOnlyList<ConsoleChoice> choices = console.Prompts[levelIndex].Choices;
-            await Assert.That(choices.Count).IsEqualTo(4);
+            await Assert.That(choices.Count).IsEqualTo(5);
             await Assert.That(choices[0].Name).IsEqualTo(NoLevel);
             await Assert.That(choices[0].Annotation).IsEqualTo("do not set a reasoning level");
             await Assert.That(choices[1].Name).IsEqualTo("low");
             await Assert.That(choices[2].Name).IsEqualTo("medium");
             await Assert.That(choices[3].Name).IsEqualTo("high");
+            await Assert.That(choices[4].Name).IsEqualTo(ManualLevel);
+            await Assert.That(choices[4].Annotation)
+                .IsEqualTo("enter a level the catalog does not list");
         }
         finally
         {
@@ -279,7 +284,7 @@ public class WizardReasoningLevelTests
             int levelIndex = prompts.FindIndex(p => p.Title == LevelPrompt);
             await Assert.That(levelIndex).IsGreaterThan(-1);
             await Assert.That(console.Prompts[levelIndex].Choices.Select(c => c.Name))
-                .IsEquivalentTo([NoLevel, "low"]);
+                .IsEquivalentTo([NoLevel, "low", ManualLevel]);
             await Assert.That(
                 console.Prompts.Any(p => p.Title == FreeTextPrompt)).IsFalse();
             await Assert.That(
@@ -327,5 +332,98 @@ public class WizardReasoningLevelTests
             Directory.Delete(tempDir, true);
             Directory.Delete(cacheDir, true);
         }
+    }
+
+    [Test]
+    public async Task Manual_entry_reaches_a_pinned_level_the_catalog_does_not_list()
+    {
+        string cacheDir = CreateTempDir();
+        (string tempDir, SettingsStore store, FakeSecureKeyStore keyStore) =
+            WizardTestHelper.CreateTestEnvironment(SettingsWithSavedKey());
+        keyStore.Seed("hgkey:default", "saved-key");
+        try
+        {
+            // The catalog lists effort values but not Claude Code's pinned
+            // ultracode. The manual entry is the way to reach it; the
+            // launch-time validator still decides whether it is allowed.
+            ReasoningOptionsLookup lookup = await SeedLookupAsync(
+                cacheDir, CatalogWithEffort(ModelId, "low", "high"));
+            TestConsole console = new TestConsole();
+            IHarnessAdapter adapter = WizardTestHelper.CreateTestAdapter(
+                "ClaudeCode", requiresModel: true, commandName: "claude-code");
+            WizardPipeline pipeline = new WizardPipeline(
+                console, [adapter], store, keyStore, reasoningOptionsLookup: lookup);
+
+            console.EnqueueChoice("ClaudeCode");
+            console.EnqueueChoice("default");
+            console.EnqueueText(ModelId);
+            console.EnqueueChoice(ManualLevel);
+            console.EnqueueText("ultracode");
+
+            WizardResult? result = await pipeline.RunAsync();
+
+            await Assert.That(result).IsNotNull();
+            await Assert.That(result.ReasoningLevel).IsEqualTo("ultracode");
+            List<PromptLogEntry> prompts = [.. console.Prompts];
+            int levelIndex = prompts.FindIndex(p => p.Title == LevelPrompt);
+            await Assert.That(levelIndex).IsGreaterThan(-1);
+            await Assert.That(prompts[levelIndex + 1].Title).IsEqualTo(FreeTextPrompt);
+            await Assert.That(
+                prompts.Count(p => p.Title == FreeTextPrompt)).IsEqualTo(1);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+            Directory.Delete(cacheDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Failed_catalog_fetch_is_reported_before_the_level_prompt()
+    {
+        string cacheDir = CreateTempDir();
+        (string tempDir, SettingsStore store, FakeSecureKeyStore keyStore) =
+            WizardTestHelper.CreateTestEnvironment(SettingsWithSavedKey());
+        keyStore.Seed("hgkey:default", "saved-key");
+        try
+        {
+            // No snapshot and a repository that throws: the authoritative read
+            // degrades to no data, and the wizard must say why before it asks
+            // for free text.
+            ReasoningOptionsLookup lookup = new(
+                new CatalogCache(
+                    new FailingCatalogRepository(),
+                    TimeProvider.System,
+                    Path.Combine(cacheDir, "models-dev-catalog.json")));
+            TestConsole console = new TestConsole();
+            IHarnessAdapter adapter = WizardTestHelper.CreateTestAdapter(
+                "ClaudeCode", requiresModel: true, commandName: "claude-code");
+            WizardPipeline pipeline = new WizardPipeline(
+                console, [adapter], store, keyStore, reasoningOptionsLookup: lookup);
+
+            console.EnqueueChoice("ClaudeCode");
+            console.EnqueueText(ModelId);
+            console.EnqueueText("typed-level");
+
+            WizardResult? result = await pipeline.RunAsync();
+
+            await Assert.That(result).IsNotNull();
+            await Assert.That(result.ReasoningLevel).IsEqualTo("typed-level");
+            await Assert.That(
+                console.ErrorMessages.Any(m => m.Contains(CatalogCache.DegradedWarning))).IsTrue();
+            await Assert.That(
+                console.Prompts.Any(p => p.Title == FreeTextPrompt)).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+            Directory.Delete(cacheDir, true);
+        }
+    }
+
+    private sealed class FailingCatalogRepository : ICatalogRepository
+    {
+        public Task<AICatalog> GetCatalogAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("the catalog fetch failed");
     }
 }

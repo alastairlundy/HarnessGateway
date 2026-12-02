@@ -52,12 +52,13 @@ public class ReasoningOptionsLookupTests
                 ReasoningOptions = [Effort("low")],
             });
 
-            ModelEffortValues result = await Lookup(dir, fetched)
+            ReasoningOptionsResult result = await Lookup(dir, fetched)
                 .GetFromAuthoritativeCatalogAsync("anthropic/claude-sonnet-4-5");
 
-            await Assert.That(result.HasData).IsTrue();
-            await Assert.That(result.Values.Count).IsEqualTo(1);
-            await Assert.That(result.Values[0]).IsEqualTo("low");
+            await Assert.That(result.DegradedWarning).IsNull();
+            await Assert.That(result.Values.HasData).IsTrue();
+            await Assert.That(result.Values.Values.Count).IsEqualTo(1);
+            await Assert.That(result.Values.Values[0]).IsEqualTo("low");
             await Assert.That(
                 File.Exists(Path.Combine(dir, "models-dev-catalog.json"))).IsTrue();
         }

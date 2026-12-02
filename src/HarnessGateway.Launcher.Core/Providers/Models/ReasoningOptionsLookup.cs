@@ -12,8 +12,9 @@ namespace HarnessGateway.Launcher.Core.Providers.Models;
 /// <see cref="Get"/> is pure and reads the catalog the caller already
 /// resolved. <see cref="GetFromAuthoritativeCatalogAsync"/> goes through
 /// <see cref="CatalogCache.GetCatalogAsync"/>, which serves a fresh snapshot
-/// or makes the single bounded fetch. Neither owns a second cache or a level
-/// vocabulary of its own.
+/// or makes the single bounded fetch, and carries that result's
+/// <c>DegradedWarning</c> so a caller can report a failed fetch. Neither owns
+/// a second cache or a level vocabulary of its own.
 /// </summary>
 public sealed class ReasoningOptionsLookup
 {
@@ -31,16 +32,20 @@ public sealed class ReasoningOptionsLookup
     /// saves the result, so a wizard run refreshes the cache for later
     /// launches. The launch flow reads the same catalog from the same cache,
     /// so the level the wizard offers is the level the launch checks. A failed
-    /// fetch means no data, which is the caller's free-text path.
+    /// fetch means no data, which is the caller's free-text path, and the
+    /// result's <c>DegradedWarning</c> carries the failure for the caller to
+    /// report.
     /// </summary>
-    public async Task<ModelEffortValues> GetFromAuthoritativeCatalogAsync(
+    public async Task<ReasoningOptionsResult> GetFromAuthoritativeCatalogAsync(
         string modelId,
         CancellationToken cancellationToken = default)
     {
         CatalogCacheResult result = await _catalogCache
             .GetCatalogAsync(cancellationToken).ConfigureAwait(false);
 
-        return Get(modelId, result.Catalog);
+        return new ReasoningOptionsResult(
+            Get(modelId, result.Catalog),
+            result.DegradedWarning);
     }
 
     /// <summary>

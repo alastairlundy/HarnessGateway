@@ -18,6 +18,7 @@ namespace HarnessGateway.Launcher.Wizard;
 public sealed class WizardPipeline
 {
     private const string NoReasoningLevel = "[none]";
+    private const string ManualLevel = "[manual]";
 
     private readonly IConsoleAbstraction _console;
     private readonly IReadOnlyList<IHarnessAdapter> _adapters;
@@ -261,8 +262,13 @@ public sealed class WizardPipeline
     /// The values on offer come from the cache's authoritative read for the
     /// model just picked, the same catalog the launch validation reads. With
     /// a failed fetch or no effort data the level is free text rather than a
-    /// made-up vocabulary. Skipping is the first choice, so a bare Enter
-    /// leaves the launch without a level.
+    /// made-up vocabulary, and a failed fetch is reported before the prompt
+    /// the way the launch flow reports it. A catalog list also carries a
+    /// manual entry, because the validator accepts pinned levels the catalog
+    /// cannot list (Claude Code's <c>ultracode</c>, Codex's <c>max</c>/
+    /// <c>ultra</c>); the wizard offers no vocabulary of its own, so the typed
+    /// value is still checked at launch. Skipping is the first choice, so a
+    /// bare Enter leaves the launch without a level.
     /// </summary>
     private async Task<string?> RunReasoningLevelStepAsync(
         IHarnessAdapter? adapter,
@@ -274,11 +280,19 @@ public sealed class WizardPipeline
             return null;
         }
 
-        ModelEffortValues effortValues = _reasoningOptionsLookup is null
-            ? new ModelEffortValues(false, Array.Empty<string>())
+        ReasoningOptionsResult? read = _reasoningOptionsLookup is null
+            ? null
             : await _reasoningOptionsLookup
                 .GetFromAuthoritativeCatalogAsync(model ?? string.Empty, cancellationToken)
                 .ConfigureAwait(true);
+
+        if (read?.DegradedWarning is not null)
+        {
+            _console.WriteError($"Warning: {read.DegradedWarning}");
+        }
+
+        ModelEffortValues effortValues = read?.Values
+            ?? new ModelEffortValues(false, Array.Empty<string>());
 
         if (effortValues.HasData && effortValues.Values.Count > 0)
         {
@@ -288,6 +302,9 @@ public sealed class WizardPipeline
                 choices.Add(new ConsoleChoice(value));
             }
 
+            choices.Add(new ConsoleChoice(
+                ManualLevel, "enter a level the catalog does not list"));
+
             string pick = await _console.PromptChoiceAsync(
                 "Reasoning level:", choices, cancellationToken).ConfigureAwait(true);
 
@@ -296,11 +313,15 @@ public sealed class WizardPipeline
                 return null;
             }
 
-            return string.IsNullOrWhiteSpace(pick) ? null : pick.Trim();
+            if (!string.Equals(pick, ManualLevel, StringComparison.OrdinalIgnoreCase))
+            {
+                return string.IsNullOrWhiteSpace(pick) ? null : pick.Trim();
+            }
         }
 
-        // A failed fetch or a model the catalog knows nothing about: let the
-        // user type the level instead of offering a static list of guesses.
+        // A manual entry, a failed fetch, or a model the catalog knows
+        // nothing about: let the user type the level instead of only
+        // offering the catalog's list.
         string typed = await _console.PromptTextAsync(
             "Reasoning level (optional):", cancellationToken: cancellationToken).ConfigureAwait(true);
 

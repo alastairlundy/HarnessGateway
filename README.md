@@ -259,7 +259,9 @@ fetches the endpoint's model list (it appends `/models` to your configured path,
 [Endpoint conventions](#endpoint-conventions)) to fill in your choices, and falls back to
 free text if that request fails. For a harness that can take a level interactively, it
 asks for a reasoning level after the model step, offering that model's catalog effort
-values or free text when the catalog has none; the answer is per-run only. Nothing it
+values plus a `[manual]` entry for a level the catalog does not list (the pinned
+`ultracode` and `max`/`ultra` are reachable only that way), or free text when the
+catalog has none; the answer is per-run only and is still checked at launch. Nothing it
 collects gets saved. Options
 without a harness are a parse error, not a silently ignored flag. An aborted
 wizard run exits with the same code the direct `launch` path returns for the
