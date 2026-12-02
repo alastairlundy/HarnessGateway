@@ -56,12 +56,48 @@ public class LaunchFlowReasoningValidationTests
         return catalog;
     }
 
+    /// <summary>
+    /// A catalog whose only entry is a model hosted under a provider other
+    /// than its author. The canonical id is what records the author.
+    /// </summary>
+    private static AICatalog HostedCatalog(
+        string hostProviderId,
+        string modelId,
+        string canonicalModelId,
+        params string[] effortValues)
+    {
+        AICatalog catalog = new();
+        catalog.Providers[hostProviderId] = new AIProviderInfo
+        {
+            Id = hostProviderId,
+            Name = hostProviderId,
+            Models =
+            [
+                new AIModelInfo
+                {
+                    Id = modelId,
+                    Name = modelId,
+                    CanonicalModelId = canonicalModelId,
+                    ReasoningOptions = effortValues.Length == 0
+                        ? null
+                        : [new AIModelReasoningOption
+                        {
+                            Type = AIModelReasoningOptionType.Effort,
+                            Values = effortValues,
+                        }],
+                },
+            ],
+        };
+        return catalog;
+    }
+
     private static (LaunchFlow Flow, RecordingRunner Runner, CountingCatalogRepository Repository,
         RecordingAdapter Adapter, string TempDir) CreateFlow(
         string harness,
         AICatalog catalog,
         string? savedDefault = null,
-        bool resolvesModelsInOwnCatalog = false)
+        bool resolvesModelsInOwnCatalog = false,
+        bool catalogFails = false)
     {
         string tempDir = Path.Combine(
             Path.GetTempPath(), $"HarnessGateway-reasoning-{Guid.NewGuid():N}");
@@ -88,7 +124,7 @@ public class LaunchFlowReasoningValidationTests
             DefaultReasoningLevel = savedDefault ?? string.Empty,
         });
 
-        CountingCatalogRepository repository = new(catalog);
+        CountingCatalogRepository repository = new(catalog, catalogFails);
         CatalogCache cache = new(repository, TimeProvider.System,
             Path.Combine(tempDir, "models-dev-catalog.json"));
         RecordingAdapter adapter = new(harness, resolvesModelsInOwnCatalog);
@@ -192,6 +228,43 @@ public class LaunchFlowReasoningValidationTests
         await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsEqualTo("max");
         await Assert.That(runner.Plans.Count).IsEqualTo(1);
         await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("max");
+    }
+
+    [Test]
+    [Arguments("max")]
+    [Arguments("ultra")]
+    public async Task Codex_special_levels_are_accepted_for_an_OpenAI_model_hosted_by_another_provider(string level)
+    {
+        // Only the azure provider is present, and its effort list omits the
+        // level. The openai/ canonical id is the sole reason the special case
+        // can accept it: the host does not change which model this is.
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "codex", HostedCatalog("azure", "gpt-5", "openai/gpt-5", "low", "medium", "high"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(
+            Request("codex", model: "azure/gpt-5", level: level));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsEqualTo(level);
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo(level);
+    }
+
+    [Test]
+    public async Task Codex_max_is_refused_for_a_non_OpenAI_model_hosted_by_another_provider()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "codex", HostedCatalog(
+                "amazon-bedrock", "anthropic.claude-sonnet-4-5",
+                "anthropic/claude-sonnet-4-5", "low", "high"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(
+            Request("codex", model: "amazon-bedrock/anthropic.claude-sonnet-4-5", level: "max"));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
+        await Assert.That(refusal.Message).Contains("only on OpenAI models");
+        await Assert.That(runner.Plans).IsEmpty();
+        await Assert.That(adapter.LastLaunch).IsNull();
     }
 
     [Test]
@@ -343,6 +416,81 @@ public class LaunchFlowReasoningValidationTests
         await Assert.That(runner.Plans[0].ReasoningLevel).IsNull();
     }
 
+    [Test]
+    public async Task A_failed_catalog_fetch_reports_the_degraded_warning_and_launches()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, _, _) = CreateFlow(
+            "pi", Catalog("openai", "gpt-5", "high"), catalogFails: true);
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("pi", level: "high")));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(error).Contains(CatalogCache.DegradedWarning);
+        await Assert.That(error).Contains("may not be supported");
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("high");
+    }
+
+    [Test]
+    public async Task A_harness_without_a_mechanism_skips_the_catalog_read()
+    {
+        (LaunchFlow flow, RecordingRunner runner, CountingCatalogRepository repository,
+            RecordingAdapter adapter, _) = CreateFlow(
+            "kilo", Catalog("openai", "gpt-5", "high"));
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("kilo", level: "high")));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(repository.Calls).IsEqualTo(0);
+        await Assert.That(error).Contains("has no launch-time mechanism");
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsNull();
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsNull();
+    }
+
+    [Test]
+    public async Task Codex_max_on_a_failed_fetch_warns_and_launches()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, _, _) = CreateFlow(
+            "codex", Catalog("openai", "gpt-5", "high"), catalogFails: true);
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("codex", level: "max")));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(error).Contains(CatalogCache.DegradedWarning);
+        await Assert.That(error).Contains("may not be supported");
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("max");
+    }
+
+    [Test]
+    public async Task Codex_ultra_on_a_failed_fetch_still_refuses()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, _, _) = CreateFlow(
+            "codex", Catalog("openai", "gpt-5", "high"), catalogFails: true);
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(Request("codex", level: "ultra"));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
+        await Assert.That(refusal.Message).Contains("could not confirm");
+        await Assert.That(runner.Plans).IsEmpty();
+    }
+
+    [Test]
+    public async Task Codex_max_on_an_uncataloged_model_with_a_loaded_catalog_warns_and_launches()
+    {
+        (LaunchFlow flow, RecordingRunner runner, _, _, _) = CreateFlow(
+            "codex", new AICatalog());
+
+        (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+            flow.ExecuteAsync(Request("codex", level: "max")));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(error).Contains("may not be supported");
+        await Assert.That(runner.Plans[0].ReasoningLevel).IsEqualTo("max");
+    }
+
     private static string? ModelOf(LaunchResolution launch) => launch switch
     {
         LaunchResolution.ProviderCase stored => stored.Model,
@@ -350,13 +498,18 @@ public class LaunchFlowReasoningValidationTests
         _ => throw new InvalidOperationException($"unexpected case '{launch.GetType().Name}'"),
     };
 
-    private sealed class CountingCatalogRepository(AICatalog catalog) : ICatalogRepository
+    private sealed class CountingCatalogRepository(AICatalog catalog, bool fail = false) : ICatalogRepository
     {
         public int Calls { get; private set; }
 
         public Task<AICatalog> GetCatalogAsync(CancellationToken cancellationToken = default)
         {
             Calls++;
+            if (fail)
+            {
+                throw new InvalidOperationException("catalog unavailable");
+            }
+
             return Task.FromResult(catalog);
         }
     }

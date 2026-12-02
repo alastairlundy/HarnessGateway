@@ -215,4 +215,31 @@ public class ReasoningOptionsLookupTests
             Directory.Delete(dir, true);
         }
     }
+
+    [Test]
+    public async Task Authoritative_lookup_fetches_on_a_cold_cache_and_saves_the_snapshot()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            AICatalog fetched = Catalog("anthropic", new AIModelInfo
+            {
+                Id = "claude-sonnet-4-5",
+                ReasoningOptions = [Effort("low")],
+            });
+
+            ModelEffortValues result = await Lookup(dir, fetched)
+                .GetFromAuthoritativeCatalogAsync("anthropic/claude-sonnet-4-5");
+
+            await Assert.That(result.HasData).IsTrue();
+            await Assert.That(result.Values.Count).IsEqualTo(1);
+            await Assert.That(result.Values[0]).IsEqualTo("low");
+            await Assert.That(
+                File.Exists(Path.Combine(dir, "models-dev-catalog.json"))).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 }

@@ -339,13 +339,18 @@ values the [models.dev catalog](#models-and-provider-disambiguation) lists for
 the resolved model. A level among them is accepted. Three cases the catalog
 alone can't decide are handled explicitly: an empty level is refused,
 `ultracode` is accepted for Claude Code, and `max` or `ultra` are accepted for
-Codex only on models the catalog attributes to OpenAI. When the catalog lists
-effort values but the level is not among them - including Codex `max`/`ultra`
-on a model that isn't attributed to OpenAI - the launch is refused with exit
-code 3. When the catalog has no effort values for the model (an uncataloged
-model, a cold cache, or a failed fetch), the launcher prints a warning to
-stderr and launches anyway: what it cannot prove wrong is never treated as
-invalid.
+Codex only on models the catalog attributes to OpenAI. Attribution follows the
+model, not the host. An OpenAI model listed under Azure OpenAI or Amazon
+Bedrock still counts when the catalog records an `openai/` canonical id for it.
+When the catalog lists effort values but the level is not among them - including
+Codex `max`/`ultra` on a model that isn't attributed to OpenAI - the launch is
+refused with exit code 3. When the catalog has no effort values for the model
+(an uncataloged model, a cold cache, or a failed fetch), the launcher prints a
+warning to stderr and launches anyway: what it cannot prove wrong is never
+treated as invalid. That includes Codex `max`, which is a documented effort
+value any model can advertise. Codex `ultra` is the exception: it is a Codex
+client feature, so without catalog data the launcher still refuses it with exit
+code 3.
 
 A level reaches the harness only where one has a launch-time mechanism:
 `--effort` for Claude Code, `-c model_reasoning_effort=<level>` for Codex,

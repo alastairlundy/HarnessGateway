@@ -5,17 +5,19 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// resolves the model and reads the catalog once, then hands this validator
 /// only resolved data in <see cref="ReasoningValidationInput"/>; there is no
 /// catalog or flow dependency here and no per-harness level vocabulary. What
-/// it can prove wrong refuses, the two pinned harness special cases are
-/// accepted, and everything it cannot prove either way warns and proceeds.
+/// it can prove wrong refuses, the pinned harness special cases are accepted,
+/// and an unconfirmable level warns and proceeds. Codex <c>ultra</c> is the
+/// exception: it stays gated on OpenAI attribution even without catalog data.
 /// </summary>
 /// <remarks>
 /// The checks are ordered: an explicitly empty level; the Claude Code
-/// <c>ultracode</c> exception; the Codex <c>max</c>/<c>ultra</c> exception;
-/// the OpenAI-attribution condition on that exception; the catalog's own
-/// effort values; and finally the no-data warning. An earlier policy of
-/// per-adapter documented vocabularies was superseded: the models.dev
-/// catalog is the sole general authority, so an uncataloged model simply
-/// arrives here with no effort values and takes the warning path.
+/// <c>ultracode</c> exception; the Codex <c>max</c>/<c>ultra</c> exception
+/// with its OpenAI-attribution condition; the catalog's own effort values;
+/// and finally the no-data warning. A <c>max</c> level whose attribution is
+/// undetermined skips the Codex exception and reaches that warning instead.
+/// An earlier policy of per-adapter documented vocabularies was superseded:
+/// the models.dev catalog is the sole general authority, so an uncataloged
+/// model simply arrives here with no effort values and takes the warning path.
 /// </remarks>
 public sealed class ReasoningLevelValidator
 {
@@ -49,19 +51,27 @@ public sealed class ReasoningLevelValidator
             return new ReasoningValidationOutcome.Accepted();
         }
 
-        // Codex's max/ultra are likewise known-valid - but only on models
-        // the catalog attributes to OpenAI. That condition is the next
-        // check, so a non-OpenAI model refuses here instead of being
-        // accepted by the general special-case rule.
+        // Codex's max/ultra are known-valid only on models the catalog
+        // attributes to OpenAI. max is a documented effort value that any
+        // model can advertise, so when the catalog cannot list the model at
+        // all, leave it to the general warn-and-proceed rule. ultra is a
+        // Codex client feature with no confirmation in that case, so it keeps
+        // the refusal.
         bool codexSpecialLevel = IsLevel(input.Level, Max) || IsLevel(input.Level, Ultra);
-        if (codexSpecialLevel && IsCodex(input.HarnessCommandName))
+        bool unconfirmedMax = !input.AttributionDetermined && IsLevel(input.Level, Max);
+        if (codexSpecialLevel && IsCodex(input.HarnessCommandName) && !unconfirmedMax)
         {
-            return input.AttributedToOpenAI
-                ? new ReasoningValidationOutcome.Accepted()
-                : new ReasoningValidationOutcome.Refused(
-                    $"Refusing to launch {input.HarnessCommandName}: reasoning level '{input.Level}' " +
-                    $"is supported only on OpenAI models, and model '{input.ModelId}' is not " +
-                    "attributed to OpenAI in the models.dev catalog.");
+            if (input.AttributedToOpenAI)
+            {
+                return new ReasoningValidationOutcome.Accepted();
+            }
+
+            string reason = input.AttributionDetermined
+                ? $"model '{input.ModelId}' is not attributed to OpenAI in the models.dev catalog."
+                : $"the models.dev catalog could not confirm model '{input.ModelId}'.";
+            return new ReasoningValidationOutcome.Refused(
+                $"Refusing to launch {input.HarnessCommandName}: reasoning level '{input.Level}' " +
+                $"is supported only on OpenAI models, and {reason}");
         }
 
         // The general authority: when the catalog lists effort values for

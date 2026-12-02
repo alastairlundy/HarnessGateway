@@ -3,15 +3,17 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// <summary>
 /// Everything the reasoning-level validator needs, and nothing else: the
 /// resolved harness identifier, the resolved model id, whether the catalog
-/// attributes that model to OpenAI, the catalog's effort values for it
-/// (empty when the catalog carries none), and the requested level. The
-/// caller resolves the model and reads the catalog once; this record has no
-/// catalog or flow dependency of its own, so the rules stay testable with
-/// hand-built inputs.
+/// attributes that model to OpenAI, whether the catalog actually lists the
+/// model (so a missing catalog cannot be read as a negative), the catalog's
+/// effort values for it (empty when the catalog carries none), and the
+/// requested level. The caller resolves the model and reads the catalog
+/// once; this record has no catalog or flow dependency of its own, so the
+/// rules stay testable with hand-built inputs.
 /// </summary>
 public sealed record ReasoningValidationInput(
     string HarnessCommandName,
     string ModelId,
     bool AttributedToOpenAI,
     IReadOnlyList<string> CatalogEffortValues,
-    string Level);
+    string Level,
+    bool AttributionDetermined = true);

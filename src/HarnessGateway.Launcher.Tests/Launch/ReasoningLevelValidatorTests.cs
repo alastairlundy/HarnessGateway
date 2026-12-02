@@ -18,8 +18,10 @@ public class ReasoningLevelValidatorTests
         string harness = "pi",
         bool attributedToOpenAI = false,
         IReadOnlyList<string>? catalogEffortValues = null,
-        string modelId = "model-x") =>
-        new(harness, modelId, attributedToOpenAI, catalogEffortValues ?? [], level);
+        string modelId = "model-x",
+        bool attributionDetermined = true) =>
+        new(harness, modelId, attributedToOpenAI, catalogEffortValues ?? [], level,
+            attributionDetermined);
 
     [Test]
     public async Task An_empty_level_refuses_before_any_other_rule()
@@ -103,6 +105,47 @@ public class ReasoningLevelValidatorTests
 
         await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Refused>();
         await Assert.That(MessageOf(outcome)).IsNotEmpty();
+    }
+
+    [Test]
+    public async Task Max_warns_when_the_catalog_cannot_determine_attribution()
+    {
+        // A cold cache or a failed fetch proves nothing about the model. max
+        // is a documented effort value, so it takes the general warning path
+        // instead of being refused on an unproven negative.
+        ReasoningValidationOutcome outcome = _validator.Validate(Input(
+            "max",
+            harness: "codex",
+            attributionDetermined: false));
+
+        await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Warned>();
+        await Assert.That(MessageOf(outcome)).Contains("may not be supported");
+    }
+
+    [Test]
+    public async Task Ultra_still_refuses_when_the_catalog_cannot_determine_attribution()
+    {
+        ReasoningValidationOutcome outcome = _validator.Validate(Input(
+            "ultra",
+            harness: "codex",
+            attributionDetermined: false));
+
+        await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Refused>();
+        await Assert.That(MessageOf(outcome)).Contains("could not confirm");
+    }
+
+    [Test]
+    public async Task Max_still_refuses_when_a_listed_model_is_not_OpenAI_attributed()
+    {
+        // The catalog listed the model under a non-OpenAI provider: this is a
+        // proven negative, not a missing one.
+        ReasoningValidationOutcome outcome = _validator.Validate(Input(
+            "max",
+            harness: "codex",
+            catalogEffortValues: ["low", "high"]));
+
+        await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Refused>();
+        await Assert.That(MessageOf(outcome)).Contains("not attributed to OpenAI");
     }
 
     [Test]

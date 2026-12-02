@@ -290,21 +290,45 @@ public sealed class LaunchFlow
             // passes a provider-scoped one through, but only the catalog can
             // tell that apart from a slashed model ID that needs the match
             // count - so no reference skips the lookup.
+            bool qualificationNeeded = resolvedModel is not null
+                                       && adapter.Metadata.ResolvesModelsInOwnCatalog;
+
+            // A level a harness cannot apply is dropped before any catalog
+            // read. Validating it could only warn or refuse on a value the
+            // launcher discards anyway, so the fetch would buy nothing.
+            bool validationNeeded = requestedLevel is not null
+                                    && HasReasoningLevelMechanism(adapter, request.Print);
+
+            if (requestedLevel is not null && !validationNeeded)
+            {
+                Console.Error.WriteLine(
+                    $"Warning: Reasoning level '{requestedLevel}' is not applied: " +
+                    $"{adapter.Metadata.Name} has no launch-time mechanism for it in " +
+                    "this mode. Launching without it.");
+            }
+
             // Qualification and reasoning-level validation share this one
             // read: a catalog needed for either is fetched once and the same
             // snapshot serves both consumers below.
-            bool needsCatalog = (resolvedModel is not null
-                                 && adapter.Metadata.ResolvesModelsInOwnCatalog)
-                                || requestedLevel is not null;
             AICatalog? catalog = null;
-            if (needsCatalog)
+            if (qualificationNeeded || validationNeeded)
             {
                 CatalogCacheResult catalogResult = await _catalogCache
                     .GetCatalogAsync(ct).ConfigureAwait(false);
                 catalog = catalogResult.Catalog;
+
+                // ModelQualifier prints DegradedWarning itself when it runs on
+                // a null catalog. When validation is the only reader, nothing
+                // else reports a failed fetch, so print it here.
+                if (!qualificationNeeded
+                    && catalogResult.Catalog is null
+                    && catalogResult.DegradedWarning is not null)
+                {
+                    Console.Error.WriteLine($"Warning: {catalogResult.DegradedWarning}");
+                }
             }
 
-            if (resolvedModel is not null && adapter.Metadata.ResolvesModelsInOwnCatalog)
+            if (qualificationNeeded && resolvedModel is not null)
             {
                 ModelQualification qualification = _modelQualifier
                     .Qualify(resolvedModel, catalog);
@@ -344,18 +368,23 @@ public sealed class LaunchFlow
             // spawn, in both launch modes. It reads the qualified model from
             // the launch the adapter will plan from, and only resolved data:
             // the catalog attribution and effort values came from the read
-            // above, with the latter parsed by the shared lookup.
+            // above, with the latter parsed by the shared lookup. The mechanism
+            // gate already ran, so reaching here means the harness can apply
+            // the level.
             string? validatedLevel = null;
-            if (requestedLevel is not null)
+            if (validationNeeded)
             {
                 string modelId = ModelOf(launch) ?? string.Empty;
                 ModelEffortValues effortValues = _reasoningOptionsLookup.Get(modelId, catalog);
+                bool attributedToOpenAI = IsAttributedToOpenAI(
+                    modelId, catalog, out bool attributionDetermined);
                 ReasoningValidationInput validationInput = new(
                     adapter.Metadata.CommandName,
                     modelId,
-                    IsAttributedToOpenAI(modelId, catalog),
+                    attributedToOpenAI,
                     effortValues.Values,
-                    requestedLevel);
+                    requestedLevel!,
+                    attributionDetermined);
 
                 ReasoningValidationOutcome validation = _reasoningValidator.Validate(validationInput);
                 switch (validation)
@@ -375,21 +404,7 @@ public sealed class LaunchFlow
                             $"unexpected validation outcome '{validation.GetType().Name}'");
                 }
 
-                // A harness or mode without a launch-time mechanism is told
-                // about the level but never handed it: the plan stays level-
-                // less so an adapter cannot compose a flag that would be
-                // rejected or silently ignored.
-                if (HasReasoningLevelMechanism(adapter, request.Print))
-                {
-                    validatedLevel = requestedLevel;
-                }
-                else
-                {
-                    Console.Error.WriteLine(
-                        $"Warning: Reasoning level '{requestedLevel}' is not applied: " +
-                        $"{adapter.Metadata.Name} has no launch-time mechanism for it in " +
-                        "this mode. Launching without it.");
-                }
+                validatedLevel = requestedLevel;
             }
 
             // The launch-scoped secret: the provider case's stored reference
@@ -469,9 +484,11 @@ public sealed class LaunchFlow
                 return new LaunchRefused(LaunchRefusalKind.ProviderBlockConflict, ex.Message);
             }
 
-            // The validated level rides on the plan, never on the launcher's
-            // environment or on a configuration action. It is null when no
-            // level was requested or this harness/mode has no mechanism.
+            // Adapters read validatedLevel from the ResolvedLaunch payload
+            // above. Copy the same level onto the plan for tests. It is null
+            // when no level was requested or this harness/mode has no
+            // mechanism. The level never goes on the launcher's environment or
+            // on a configuration action.
             plan = plan with { ReasoningLevel = validatedLevel };
 
             if (adapter.Metadata.Kind == HarnessKind.Gui)
@@ -884,12 +901,24 @@ public sealed class LaunchFlow
     };
 
     /// <summary>
-    /// Whether the catalog lists the resolved model under its OpenAI provider.
+    /// Whether the catalog identifies the resolved model as an OpenAI model.
     /// Only this attribution unlocks the Codex <c>max</c>/<c>ultra</c> special
     /// case; a model the catalog does not know is not attributed to anyone.
+    /// A model listed under the catalog's own OpenAI provider counts. So does
+    /// one listed under a different hosting provider (Azure OpenAI, Amazon
+    /// Bedrock) whose canonical id names OpenAI as the author: the host does
+    /// not change which model it is. The provider a reference is qualified
+    /// with is a routing detail, not an authorship claim.
+    /// <paramref name="attributionDetermined"/> reports whether the catalog
+    /// listed the model at all. A null or incomplete catalog leaves it false,
+    /// so the caller can tell "not attributed to OpenAI" from "no data".
     /// </summary>
-    private static bool IsAttributedToOpenAI(string modelId, AICatalog? catalog)
+    private static bool IsAttributedToOpenAI(
+        string modelId,
+        AICatalog? catalog,
+        out bool attributionDetermined)
     {
+        attributionDetermined = false;
         if (catalog is null || string.IsNullOrWhiteSpace(modelId))
         {
             return false;
@@ -900,24 +929,42 @@ public sealed class LaunchFlow
 
         foreach ((string providerId, AIProviderInfo provider) in catalog.Providers)
         {
-            bool openAIProvider = string.Equals(providerId, "openai", StringComparison.OrdinalIgnoreCase)
-                                  || string.Equals(provider.Name, "openai", StringComparison.OrdinalIgnoreCase);
-            if (!openAIProvider || provider.Models is null)
+            if (provider.Models is null)
             {
                 continue;
             }
 
-            if (provider.Models.Any(model =>
-                    string.Equals(model.Id, modelId, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(model.Id, bareId, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(model.CanonicalModelId, modelId, StringComparison.OrdinalIgnoreCase)))
+            bool openAIProvider = string.Equals(providerId, "openai", StringComparison.OrdinalIgnoreCase)
+                                  || string.Equals(provider.Name, "openai", StringComparison.OrdinalIgnoreCase);
+
+            foreach (AIModelInfo model in provider.Models)
             {
-                return true;
+                bool matches = string.Equals(model.Id, modelId, StringComparison.OrdinalIgnoreCase)
+                               || string.Equals(model.Id, bareId, StringComparison.OrdinalIgnoreCase)
+                               || string.Equals(model.CanonicalModelId, modelId, StringComparison.OrdinalIgnoreCase);
+                if (!matches)
+                {
+                    continue;
+                }
+
+                attributionDetermined = true;
+                if (openAIProvider || HasOpenAICanonicalId(model))
+                {
+                    return true;
+                }
             }
         }
 
         return false;
     }
+
+    /// <summary>
+    /// An <c>openai/&lt;model&gt;</c> canonical id records OpenAI as the model's
+    /// author even when the entry lives under another hosting provider.
+    /// </summary>
+    private static bool HasOpenAICanonicalId(AIModelInfo model) =>
+        model.CanonicalModelId is { Length: > 0 } canonical
+        && canonical.StartsWith("openai/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The launch-time mechanisms are per harness and per mode: a GUI app has

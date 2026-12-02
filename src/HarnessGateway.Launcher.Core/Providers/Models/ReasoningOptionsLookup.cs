@@ -4,14 +4,17 @@ namespace HarnessGateway.Launcher.Core.Providers.Models;
 
 /// <summary>
 /// The one place that turns a resolved model id into the effort values the
-/// models.dev catalog advertises for it. Both the wizard's level prompt and
-/// the launch-side validator read through this component, so they cannot
-/// disagree on what a model supports.
+/// models.dev catalog advertises for it. The wizard's level prompt and the
+/// launch-side validator both read through this component and the process's
+/// single <see cref="CatalogCache"/>, so one fetch per process serves both and
+/// they see the same catalog.
 ///
-/// The snapshot is the only source: the pure overload reads the catalog the
-/// caller already resolved, and the cached overload reads the snapshot
-/// through <see cref="CatalogCache.GetCachedCatalogAsync"/>. Neither owns a
-/// fetch, a second cache, or a level vocabulary of its own.
+/// <see cref="Get"/> is pure and reads the catalog the caller already
+/// resolved. <see cref="GetFromAuthoritativeCatalogAsync"/> goes through
+/// <see cref="CatalogCache.GetCatalogAsync"/>, which serves a fresh snapshot
+/// or makes the single bounded fetch. <see cref="GetAsync"/> reads only the
+/// snapshot on disk and never fetches; offline callers use it. Neither owns a
+/// second cache or a level vocabulary of its own.
 /// </summary>
 public sealed class ReasoningOptionsLookup
 {
@@ -23,11 +26,30 @@ public sealed class ReasoningOptionsLookup
     }
 
     /// <summary>
+    /// Reads the effort values for <paramref name="modelId"/> through the
+    /// cache's one authoritative read. A fresh snapshot is served as it
+    /// stands; a stale or missing one triggers the single bounded fetch and
+    /// saves the result, so a wizard run refreshes the cache for later
+    /// launches. The launch flow reads the same catalog from the same cache,
+    /// so the level the wizard offers is the level the launch checks. A failed
+    /// fetch means no data, which is the caller's free-text path.
+    /// </summary>
+    public async Task<ModelEffortValues> GetFromAuthoritativeCatalogAsync(
+        string modelId,
+        CancellationToken cancellationToken = default)
+    {
+        CatalogCacheResult result = await _catalogCache
+            .GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+
+        return Get(modelId, result.Catalog);
+    }
+
+    /// <summary>
     /// Reads the effort values for <paramref name="modelId"/> from the
     /// snapshot on disk. No fetch happens here: no snapshot means no data,
     /// which is the caller's free-text/warn-and-proceed path rather than an
-    /// error. Callers that already resolved the catalog through the cache's
-    /// single launch read use the synchronous overload instead.
+    /// error. Callers that need the cache's authoritative read use
+    /// <see cref="GetFromAuthoritativeCatalogAsync"/> instead.
     /// </summary>
     public async Task<ModelEffortValues> GetAsync(
         string modelId,

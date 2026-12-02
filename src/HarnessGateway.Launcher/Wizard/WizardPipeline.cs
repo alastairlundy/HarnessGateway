@@ -258,10 +258,11 @@ public sealed class WizardPipeline
     /// The step after model selection. Only a harness with a launch-time
     /// mechanism can use a level; the wizard always launches interactively,
     /// so it asks the launch flow's shared gate with <c>print: false</c>.
-    /// The values on offer come from the shared catalog lookup for the model
-    /// just picked; with no snapshot or no effort data the level is free text
-    /// rather than a made-up vocabulary. Skipping is the first choice, so a
-    /// bare Enter leaves the launch without a level.
+    /// The values on offer come from the cache's authoritative read for the
+    /// model just picked, the same catalog the launch validation reads. With
+    /// a failed fetch or no effort data the level is free text rather than a
+    /// made-up vocabulary. Skipping is the first choice, so a bare Enter
+    /// leaves the launch without a level.
     /// </summary>
     private async Task<string?> RunReasoningLevelStepAsync(
         IHarnessAdapter? adapter,
@@ -275,7 +276,8 @@ public sealed class WizardPipeline
 
         ModelEffortValues effortValues = _reasoningOptionsLookup is null
             ? new ModelEffortValues(false, Array.Empty<string>())
-            : await _reasoningOptionsLookup.GetAsync(model ?? string.Empty, cancellationToken)
+            : await _reasoningOptionsLookup
+                .GetFromAuthoritativeCatalogAsync(model ?? string.Empty, cancellationToken)
                 .ConfigureAwait(true);
 
         if (effortValues.HasData && effortValues.Values.Count > 0)
@@ -297,7 +299,7 @@ public sealed class WizardPipeline
             return string.IsNullOrWhiteSpace(pick) ? null : pick.Trim();
         }
 
-        // A cold cache or a model the catalog knows nothing about: let the
+        // A failed fetch or a model the catalog knows nothing about: let the
         // user type the level instead of offering a static list of guesses.
         string typed = await _console.PromptTextAsync(
             "Reasoning level (optional):", cancellationToken: cancellationToken).ConfigureAwait(true);

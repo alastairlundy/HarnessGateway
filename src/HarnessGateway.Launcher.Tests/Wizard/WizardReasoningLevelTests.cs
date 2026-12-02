@@ -247,7 +247,7 @@ public class WizardReasoningLevelTests
     }
 
     [Test]
-    public async Task Cold_cache_offers_free_text_instead_of_a_static_level_list()
+    public async Task Cold_cache_fetches_the_catalog_and_offers_its_effort_values()
     {
         string cacheDir = CreateTempDir();
         (string tempDir, SettingsStore store, FakeSecureKeyStore keyStore) =
@@ -255,8 +255,9 @@ public class WizardReasoningLevelTests
         keyStore.Seed("hgkey:default", "saved-key");
         try
         {
-            // A repository that could fetch the catalog, but no snapshot on
-            // disk: the lookup reads only the snapshot, so this is no data.
+            // No snapshot on disk. The authoritative read fetches and saves
+            // the catalog, so the level step offers its effort values and a
+            // later launch can read the same snapshot.
             ReasoningOptionsLookup lookup = new(
                 QualificationDeps.Cache(cacheDir, CatalogWithEffort(ModelId, "low")));
             TestConsole console = new TestConsole();
@@ -266,21 +267,23 @@ public class WizardReasoningLevelTests
                 console, [adapter], store, keyStore, reasoningOptionsLookup: lookup);
 
             console.EnqueueChoice("ClaudeCode");
+            console.EnqueueChoice("default");
             console.EnqueueText(ModelId);
-            console.EnqueueText("custom-level");
+            console.EnqueueChoice("low");
 
             WizardResult? result = await pipeline.RunAsync();
 
             await Assert.That(result).IsNotNull();
-            await Assert.That(result.ReasoningLevel).IsEqualTo("custom-level");
+            await Assert.That(result.ReasoningLevel).IsEqualTo("low");
             List<PromptLogEntry> prompts = [.. console.Prompts];
-            int levelIndex = prompts.FindIndex(p => p.Title == FreeTextPrompt);
+            int levelIndex = prompts.FindIndex(p => p.Title == LevelPrompt);
             await Assert.That(levelIndex).IsGreaterThan(-1);
-            await Assert.That(console.Prompts[levelIndex].Choices).IsEmpty();
+            await Assert.That(console.Prompts[levelIndex].Choices.Select(c => c.Name))
+                .IsEquivalentTo([NoLevel, "low"]);
             await Assert.That(
-                console.Prompts.Any(p => p.Title == LevelPrompt)).IsFalse();
+                console.Prompts.Any(p => p.Title == FreeTextPrompt)).IsFalse();
             await Assert.That(
-                File.Exists(Path.Combine(cacheDir, "models-dev-catalog.json"))).IsFalse();
+                File.Exists(Path.Combine(cacheDir, "models-dev-catalog.json"))).IsTrue();
         }
         finally
         {
