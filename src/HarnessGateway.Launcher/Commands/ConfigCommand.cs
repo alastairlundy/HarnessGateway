@@ -314,7 +314,10 @@ public sealed class ConfigCommand : Command
         // Same semantics as 'provider remove': a stored reference is deleted
         // while a legacy plaintext key has no record to remove, and a
         // credential-store failure is reported but never blocks the wipe.
-        string? keyFailure = null;
+        // Each failure keeps its provider and reference: once the settings
+        // are cleared below, the orphaned credential is otherwise gone from
+        // the file and unaddressable.
+        List<string> keyFailures = [];
         foreach (Provider provider in settings.Providers)
         {
             if (!KeyReference.IsReference(provider.ApiKey))
@@ -322,14 +325,17 @@ public sealed class ConfigCommand : Command
                 continue;
             }
 
+            string reference = KeyReference.ForProvider(provider.Name);
             try
             {
-                await _keyStore.DeleteAsync(KeyReference.ForProvider(provider.Name), cancellationToken)
+                await _keyStore.DeleteAsync(reference, cancellationToken)
                     .ConfigureAwait(true);
             }
             catch (SecureKeyStoreException ex)
             {
-                keyFailure = ex.Message;
+                keyFailures.Add(
+                    $"{ex.Message} Orphaned credential: provider '{provider.Name}', " +
+                    $"reference '{reference}'. Remove it manually.");
             }
         }
 
@@ -341,9 +347,10 @@ public sealed class ConfigCommand : Command
         });
 
         Console.WriteLine("Saved configuration reset.");
-        if (keyFailure is not null)
+        if (keyFailures.Count > 0)
         {
-            await Console.Error.WriteLineAsync(keyFailure).ConfigureAwait(true);
+            await Console.Error.WriteLineAsync(
+                string.Join(Environment.NewLine, keyFailures)).ConfigureAwait(true);
             return (int)LaunchExitCode.ConfigRestoreFailure;
         }
 

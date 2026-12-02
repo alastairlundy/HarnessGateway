@@ -1532,6 +1532,8 @@ public class ConfigCommandTests
 
             await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.ConfigRestoreFailure);
             await Assert.That(string.IsNullOrWhiteSpace(errorOutput)).IsFalse();
+            await Assert.That(errorOutput).Contains("reference 'hgkey:work'");
+            await Assert.That(errorOutput).Contains("reference 'hgkey:other'");
             LauncherSettings saved = await store.LoadAsync();
             await Assert.That(saved.Providers).IsEmpty();
             await Assert.That(saved.DefaultProvider).IsEqualTo(string.Empty);
