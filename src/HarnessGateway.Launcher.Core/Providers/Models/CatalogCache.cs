@@ -186,18 +186,6 @@ public sealed partial class CatalogCache
     }
 
     /// <summary>
-    /// Reads the snapshot on disk without evaluating freshness and without
-    /// fetching: a caller that must stay offline gets the cached catalog or
-    /// null when no usable snapshot exists. No staleness clock and no retry
-    /// live here - the one fetch path is <see cref="GetCatalogAsync"/>.
-    /// </summary>
-    public async Task<AICatalog?> GetCachedCatalogAsync(CancellationToken cancellationToken = default)
-    {
-        CatalogCacheEntry? cached = await LoadAsync(cancellationToken).ConfigureAwait(false);
-        return cached?.Catalog;
-    }
-
-    /// <summary>
     /// Reads the snapshot, or returns null when there is none: missing
     /// file, unreadable file, or content the reader rejects all count as
     /// a cold cache and cost at most one refetch.

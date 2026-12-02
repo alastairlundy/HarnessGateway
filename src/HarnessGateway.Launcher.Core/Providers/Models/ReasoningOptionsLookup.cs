@@ -12,9 +12,8 @@ namespace HarnessGateway.Launcher.Core.Providers.Models;
 /// <see cref="Get"/> is pure and reads the catalog the caller already
 /// resolved. <see cref="GetFromAuthoritativeCatalogAsync"/> goes through
 /// <see cref="CatalogCache.GetCatalogAsync"/>, which serves a fresh snapshot
-/// or makes the single bounded fetch. <see cref="GetAsync"/> reads only the
-/// snapshot on disk and never fetches; offline callers use it. Neither owns a
-/// second cache or a level vocabulary of its own.
+/// or makes the single bounded fetch. Neither owns a second cache or a level
+/// vocabulary of its own.
 /// </summary>
 public sealed class ReasoningOptionsLookup
 {
@@ -42,24 +41,6 @@ public sealed class ReasoningOptionsLookup
             .GetCatalogAsync(cancellationToken).ConfigureAwait(false);
 
         return Get(modelId, result.Catalog);
-    }
-
-    /// <summary>
-    /// Reads the effort values for <paramref name="modelId"/> from the
-    /// snapshot on disk. No fetch happens here: no snapshot means no data,
-    /// which is the caller's free-text/warn-and-proceed path rather than an
-    /// error. Callers that need the cache's authoritative read use
-    /// <see cref="GetFromAuthoritativeCatalogAsync"/> instead.
-    /// </summary>
-    public async Task<ModelEffortValues> GetAsync(
-        string modelId,
-        CancellationToken cancellationToken = default)
-    {
-        AICatalog? catalog = await _catalogCache
-            .GetCachedCatalogAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        return Get(modelId, catalog);
     }
 
     /// <summary>
