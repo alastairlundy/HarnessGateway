@@ -123,14 +123,15 @@ public class WizardReasoningLevelTests
             await Assert.That(levelIndex).IsEqualTo(modelIndex + 1);
 
             IReadOnlyList<ConsoleChoice> choices = console.Prompts[levelIndex].Choices;
-            await Assert.That(choices.Count).IsEqualTo(5);
+            await Assert.That(choices.Count).IsEqualTo(6);
             await Assert.That(choices[0].Name).IsEqualTo(NoLevel);
             await Assert.That(choices[0].Annotation).IsEqualTo("do not set a reasoning level");
             await Assert.That(choices[1].Name).IsEqualTo("low");
             await Assert.That(choices[2].Name).IsEqualTo("medium");
             await Assert.That(choices[3].Name).IsEqualTo("high");
-            await Assert.That(choices[4].Name).IsEqualTo(ManualLevel);
-            await Assert.That(choices[4].Annotation)
+            await Assert.That(choices[4].Name).IsEqualTo("ultracode");
+            await Assert.That(choices[5].Name).IsEqualTo(ManualLevel);
+            await Assert.That(choices[5].Annotation)
                 .IsEqualTo("enter a level the catalog does not list");
         }
         finally
@@ -284,7 +285,7 @@ public class WizardReasoningLevelTests
             int levelIndex = prompts.FindIndex(p => p.Title == LevelPrompt);
             await Assert.That(levelIndex).IsGreaterThan(-1);
             await Assert.That(console.Prompts[levelIndex].Choices.Select(c => c.Name))
-                .IsEquivalentTo([NoLevel, "low", ManualLevel]);
+                .IsEquivalentTo([NoLevel, "low", "ultracode", ManualLevel]);
             await Assert.That(
                 console.Prompts.Any(p => p.Title == FreeTextPrompt)).IsFalse();
             await Assert.That(
@@ -343,9 +344,11 @@ public class WizardReasoningLevelTests
         keyStore.Seed("hgkey:default", "saved-key");
         try
         {
-            // The catalog lists effort values but not Claude Code's pinned
-            // ultracode. The manual entry is the way to reach it; the
-            // launch-time validator still decides whether it is allowed.
+            // The catalog lists only low/high. ultracode is offered as a
+            // pinned choice when attribution holds, but the manual entry
+            // must still carry any level the list does not - typed here to
+            // prove that path; the launch-time validator still decides
+            // whether the value is allowed.
             ReasoningOptionsLookup lookup = await SeedLookupAsync(
                 cacheDir, CatalogWithEffort(ModelId, "low", "high"));
             TestConsole console = new TestConsole();
@@ -419,6 +422,116 @@ public class WizardReasoningLevelTests
             Directory.Delete(tempDir, true);
             Directory.Delete(cacheDir, true);
         }
+    }
+
+    [Test]
+    public async Task Pinned_levels_are_offered_for_the_attributed_harness_and_model()
+    {
+        string cacheDir = CreateTempDir();
+        (string tempDir, SettingsStore store, FakeSecureKeyStore keyStore) =
+            WizardTestHelper.CreateTestEnvironment(SettingsWithSavedKey());
+        keyStore.Seed("hgkey:default", "saved-key");
+        try
+        {
+            // Anthropic model, Claude Code harness: ultracode is a level the
+            // validator would accept but the catalog never lists, so the
+            // wizard offers it as its own choice line.
+            ReasoningOptionsLookup lookup = await SeedLookupAsync(
+                cacheDir, CatalogWithEffort(ModelId, "low", "high"));
+            TestConsole console = new TestConsole();
+            IHarnessAdapter adapter = WizardTestHelper.CreateTestAdapter(
+                "ClaudeCode", requiresModel: true, commandName: "claude-code");
+            WizardPipeline pipeline = new WizardPipeline(
+                console, [adapter], store, keyStore, reasoningOptionsLookup: lookup);
+
+            console.EnqueueChoice("ClaudeCode");
+            console.EnqueueChoice("default");
+            console.EnqueueText(ModelId);
+            console.EnqueueChoice("ultracode");
+
+            WizardResult? result = await pipeline.RunAsync();
+
+            await Assert.That(result).IsNotNull();
+            await Assert.That(result.ReasoningLevel).IsEqualTo("ultracode");
+            List<PromptLogEntry> prompts = [.. console.Prompts];
+            int levelIndex = prompts.FindIndex(p => p.Title == LevelPrompt);
+            await Assert.That(levelIndex).IsGreaterThan(-1);
+            await Assert.That(prompts[levelIndex].Choices.Select(c => c.Name))
+                .IsEquivalentTo([NoLevel, "low", "high", "ultracode", ManualLevel]);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+            Directory.Delete(cacheDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Pinned_levels_are_not_offered_without_attribution()
+    {
+        string cacheDir = CreateTempDir();
+        (string tempDir, SettingsStore store, FakeSecureKeyStore keyStore) =
+            WizardTestHelper.CreateTestEnvironment(SettingsWithSavedKey());
+        keyStore.Seed("hgkey:default", "saved-key");
+        try
+        {
+            // Claude Code pointed at an OpenAI-attributed model: ultracode
+            // would be refused at launch, so the wizard does not offer it.
+            ReasoningOptionsLookup lookup = await SeedLookupAsync(
+                cacheDir, CatalogForProvider("openai", "gpt-5", "low", "high"));
+            TestConsole console = new TestConsole();
+            IHarnessAdapter adapter = WizardTestHelper.CreateTestAdapter(
+                "ClaudeCode", requiresModel: true, commandName: "claude-code");
+            WizardPipeline pipeline = new WizardPipeline(
+                console, [adapter], store, keyStore, reasoningOptionsLookup: lookup);
+
+            console.EnqueueChoice("ClaudeCode");
+            console.EnqueueChoice("default");
+            console.EnqueueText("gpt-5");
+            console.EnqueueChoice("high");
+
+            WizardResult? result = await pipeline.RunAsync();
+
+            await Assert.That(result).IsNotNull();
+            await Assert.That(result.ReasoningLevel).IsEqualTo("high");
+            List<PromptLogEntry> prompts = [.. console.Prompts];
+            int levelIndex = prompts.FindIndex(p => p.Title == LevelPrompt);
+            await Assert.That(levelIndex).IsGreaterThan(-1);
+            await Assert.That(prompts[levelIndex].Choices.Select(c => c.Name))
+                .IsEquivalentTo([NoLevel, "low", "high", ManualLevel]);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+            Directory.Delete(cacheDir, true);
+        }
+    }
+
+    private static AICatalog CatalogForProvider(
+        string providerId, string modelId, params string[] values)
+    {
+        AICatalog catalog = new();
+        catalog.Providers[providerId] = new AIProviderInfo
+        {
+            Id = providerId,
+            Name = providerId,
+            Models =
+            [
+                new AIModelInfo
+                {
+                    Id = modelId,
+                    ReasoningOptions =
+                    [
+                        new AIModelReasoningOption
+                        {
+                            Type = AIModelReasoningOptionType.Effort,
+                            Values = values,
+                        },
+                    ],
+                },
+            ],
+        };
+        return catalog;
     }
 
     private sealed class FailingCatalogRepository : ICatalogRepository

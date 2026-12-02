@@ -45,7 +45,8 @@ public sealed class ReasoningOptionsLookup
 
         return new ReasoningOptionsResult(
             Get(modelId, result.Catalog),
-            result.DegradedWarning);
+            result.DegradedWarning,
+            result.Catalog);
     }
 
     /// <summary>

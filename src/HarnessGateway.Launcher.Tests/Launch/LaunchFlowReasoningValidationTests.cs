@@ -220,6 +220,24 @@ public class LaunchFlowReasoningValidationTests
     }
 
     [Test]
+    public async Task Claude_code_ultracode_on_a_non_Anthropic_model_refuses_before_spawning()
+    {
+        // The model is listed under the openai provider: a proven negative,
+        // so ultracode never reaches the plan on any launch path.
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "claude-code", Catalog("openai", "gpt-5", "high"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(
+            Request("claude-code", model: "gpt-5", level: "ultracode"));
+
+        LaunchRefused refusal = (LaunchRefused)outcome;
+        await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
+        await Assert.That(refusal.Message).Contains("Anthropic");
+        await Assert.That(runner.Plans).IsEmpty();
+        await Assert.That(adapter.LastLaunch).IsNull();
+    }
+
+    [Test]
     public async Task Codex_max_on_a_non_OpenAI_model_refuses_before_spawning()
     {
         (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(

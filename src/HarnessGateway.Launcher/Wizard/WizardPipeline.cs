@@ -263,12 +263,10 @@ public sealed class WizardPipeline
     /// model just picked, the same catalog the launch validation reads. With
     /// a failed fetch or no effort data the level is free text rather than a
     /// made-up vocabulary, and a failed fetch is reported before the prompt
-    /// the way the launch flow reports it. A catalog list also carries a
-    /// manual entry, because the validator accepts pinned levels the catalog
-    /// cannot list (Claude Code's <c>ultracode</c>, Codex's <c>max</c>/
-    /// <c>ultra</c>); the wizard offers no vocabulary of its own, so the typed
-    /// value is still checked at launch. Skipping is the first choice, so a
-    /// bare Enter leaves the launch without a level.
+    /// the way the launch flow reports it. Otherwise the choices come from
+    /// <see cref="BuildLevelChoices"/>, and the typed value is still checked
+    /// at launch. Skipping is the first choice, so a bare Enter leaves the
+    /// launch without a level.
     /// </summary>
     private async Task<string?> RunReasoningLevelStepAsync(
         IHarnessAdapter? adapter,
@@ -296,17 +294,10 @@ public sealed class WizardPipeline
 
         if (effortValues.HasData && effortValues.Values.Count > 0)
         {
-            List<ConsoleChoice> choices = [new(NoReasoningLevel, "do not set a reasoning level")];
-            foreach (string value in effortValues.Values)
-            {
-                choices.Add(new ConsoleChoice(value));
-            }
-
-            choices.Add(new ConsoleChoice(
-                ManualLevel, "enter a level the catalog does not list"));
-
             string pick = await _console.PromptChoiceAsync(
-                "Reasoning level:", choices, cancellationToken).ConfigureAwait(true);
+                "Reasoning level:",
+                BuildLevelChoices(adapter, model, read, effortValues),
+                cancellationToken).ConfigureAwait(true);
 
             if (string.Equals(pick, NoReasoningLevel, StringComparison.OrdinalIgnoreCase))
             {
@@ -326,6 +317,43 @@ public sealed class WizardPipeline
             "Reasoning level (optional):", cancellationToken: cancellationToken).ConfigureAwait(true);
 
         return string.IsNullOrWhiteSpace(typed) ? null : typed.Trim();
+    }
+
+    /// <summary>
+    /// The level prompt's choices: the catalog's effort values for the
+    /// picked model, then the pinned levels the validator would accept for
+    /// this harness and model (asked through
+    /// <c>ReasoningLevelValidator.OfferedLevels</c>, so the offered set
+    /// cannot drift from the accepted set - <c>ultracode</c> for Claude Code
+    /// on an Anthropic model, <c>max</c>/<c>ultra</c> for Codex on an OpenAI
+    /// one, and none when the catalog cannot confirm the model), then the
+    /// manual entry for anything else. The wizard offers no vocabulary of
+    /// its own.
+    /// </summary>
+    private static List<ConsoleChoice> BuildLevelChoices(
+        IHarnessAdapter adapter,
+        string? model,
+        ReasoningOptionsResult? read,
+        ModelEffortValues effortValues)
+    {
+        List<ConsoleChoice> choices = [new(NoReasoningLevel, "do not set a reasoning level")];
+        foreach (string value in effortValues.Values)
+        {
+            choices.Add(new ConsoleChoice(value));
+        }
+
+        foreach (string value in ReasoningLevelValidator.OfferedLevels(
+                     adapter.Metadata.CommandName, model ?? string.Empty, read?.Catalog))
+        {
+            if (!choices.Any(c => string.Equals(c.Name, value, StringComparison.OrdinalIgnoreCase)))
+            {
+                choices.Add(new ConsoleChoice(value));
+            }
+        }
+
+        choices.Add(new ConsoleChoice(
+            ManualLevel, "enter a level the catalog does not list"));
+        return choices;
     }
 
     private async Task<(string? HarnessName, WizardAbortReason? AbortReason)> RunHarnessStepAsync(

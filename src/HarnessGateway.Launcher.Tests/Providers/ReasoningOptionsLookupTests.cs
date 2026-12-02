@@ -56,6 +56,7 @@ public class ReasoningOptionsLookupTests
                 .GetFromAuthoritativeCatalogAsync("anthropic/claude-sonnet-4-5");
 
             await Assert.That(result.DegradedWarning).IsNull();
+            await Assert.That(result.Catalog).IsNotNull();
             await Assert.That(result.Values.HasData).IsTrue();
             await Assert.That(result.Values.Values.Count).IsEqualTo(1);
             await Assert.That(result.Values.Values[0]).IsEqualTo("low");

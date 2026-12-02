@@ -1,13 +1,15 @@
 using HarnessGateway.Launcher.Core.Launch;
+using ModelsDotDevSharp;
 
 namespace HarnessGateway.Launcher.Tests.Launch;
 
 /// <summary>
 /// Every reasoning-level rule in its pinned check order, driven only by
 /// hand-built resolved data: no real harness, no catalog read, no flow. The
-/// two harness special cases are accepted ahead of the catalog rule, the
-/// Codex attribution condition ahead of it too, and everything unprovable
-/// warns rather than refuses.
+/// two harness special cases are accepted ahead of the catalog rule but only
+/// on an attributed model, the Codex attribution condition ahead of it too,
+/// everything unprovable warns rather than refuses except the two client
+/// features, and <c>OfferedLevels</c> offers exactly what these rules accept.
 /// </summary>
 public class ReasoningLevelValidatorTests
 {
@@ -19,9 +21,10 @@ public class ReasoningLevelValidatorTests
         bool attributedToOpenAI = false,
         IReadOnlyList<string>? catalogEffortValues = null,
         string modelId = "model-x",
-        bool attributionDetermined = true) =>
-        new(harness, modelId, attributedToOpenAI, catalogEffortValues ?? [], level,
-            attributionDetermined);
+        bool attributionDetermined = true,
+        bool attributedToAnthropic = false) =>
+        new(harness, modelId, attributedToOpenAI, attributedToAnthropic,
+            catalogEffortValues ?? [], level, attributionDetermined);
 
     [Test]
     public async Task An_empty_level_refuses_before_any_other_rule()
@@ -39,12 +42,13 @@ public class ReasoningLevelValidatorTests
     }
 
     [Test]
-    public async Task Ultracode_is_accepted_for_Claude_Code_even_when_the_catalog_disagrees()
+    public async Task Ultracode_is_accepted_for_Claude_Code_on_an_Anthropic_model_even_when_the_catalog_disagrees()
     {
         ReasoningValidationOutcome outcome = _validator.Validate(Input(
             "ultracode",
             harness: "claude-code",
-            catalogEffortValues: ["low", "medium"]));
+            catalogEffortValues: ["low", "medium"],
+            attributedToAnthropic: true));
 
         await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Accepted>();
     }
@@ -57,9 +61,39 @@ public class ReasoningLevelValidatorTests
         ReasoningValidationOutcome outcome = _validator.Validate(Input(
             "ultracode",
             harness: "claude",
-            catalogEffortValues: ["low"]));
+            catalogEffortValues: ["low"],
+            attributedToAnthropic: true));
 
         await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Accepted>();
+    }
+
+    [Test]
+    public async Task Ultracode_refuses_for_Claude_Code_on_a_proven_non_Anthropic_model()
+    {
+        // The catalog listed the model under a non-Anthropic provider: a
+        // proven negative, so the special case never reaches the catalog rule.
+        ReasoningValidationOutcome outcome = _validator.Validate(Input(
+            "ultracode",
+            harness: "claude-code",
+            catalogEffortValues: ["ultracode"],
+            attributedToAnthropic: false));
+
+        await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Refused>();
+        await Assert.That(MessageOf(outcome)).Contains("Anthropic");
+    }
+
+    [Test]
+    public async Task Ultracode_refuses_when_the_catalog_cannot_determine_attribution()
+    {
+        // A client feature for Claude models is not accepted on missing
+        // data, the same way Codex's ultra refuses.
+        ReasoningValidationOutcome outcome = _validator.Validate(Input(
+            "ultracode",
+            harness: "claude-code",
+            attributionDetermined: false));
+
+        await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Refused>();
+        await Assert.That(MessageOf(outcome)).Contains("could not confirm");
     }
 
     [Test]
@@ -207,6 +241,54 @@ public class ReasoningLevelValidatorTests
 
         string[] kinds = outcomes.Select(Describe).ToArray();
         await Assert.That(kinds).IsEquivalentTo(["accepted", "warned", "refused"]);
+    }
+
+    [Test]
+    public async Task Offered_levels_name_ultracode_only_for_Claude_Code_on_an_Anthropic_model()
+    {
+        AICatalog anthropic = Catalog("anthropic", Model("claude-sonnet-4-5"));
+
+        IReadOnlyList<string> offered = ReasoningLevelValidator.OfferedLevels(
+            "claude-code", "claude-sonnet-4-5", anthropic);
+
+        await Assert.That(offered).IsEquivalentTo(["ultracode"]);
+        await Assert.That(ReasoningLevelValidator.OfferedLevels(
+            "codex", "claude-sonnet-4-5", anthropic)).IsEmpty();
+        await Assert.That(ReasoningLevelValidator.OfferedLevels(
+            "claude-code", "claude-sonnet-4-5", new AICatalog())).IsEmpty();
+        await Assert.That(ReasoningLevelValidator.OfferedLevels(
+            "claude-code", "claude-sonnet-4-5", null)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Offered_levels_name_max_and_ultra_only_for_Codex_on_an_OpenAI_model()
+    {
+        AICatalog openAi = Catalog("openai", Model("gpt-5"));
+        AICatalog hosted = Catalog("azure", Model("gpt-5", canonicalModelId: "openai/gpt-5"));
+
+        await Assert.That(ReasoningLevelValidator.OfferedLevels(
+            "codex", "gpt-5", openAi)).IsEquivalentTo(["max", "ultra"]);
+        await Assert.That(ReasoningLevelValidator.OfferedLevels(
+            "codex", "gpt-5", hosted)).IsEquivalentTo(["max", "ultra"]);
+        await Assert.That(ReasoningLevelValidator.OfferedLevels(
+            "claude-code", "gpt-5", openAi)).IsEmpty();
+        await Assert.That(ReasoningLevelValidator.OfferedLevels(
+            "codex", "gpt-5", Catalog("anthropic", Model("gpt-5")))).IsEmpty();
+    }
+
+    private static AIModelInfo Model(string id, string? canonicalModelId = null) =>
+        new() { Id = id, CanonicalModelId = canonicalModelId };
+
+    private static AICatalog Catalog(string providerId, params AIModelInfo[] models)
+    {
+        AICatalog catalog = new();
+        catalog.Providers[providerId] = new AIProviderInfo
+        {
+            Id = providerId,
+            Name = providerId,
+            Models = models,
+        };
+        return catalog;
     }
 
     private static string Describe(ReasoningValidationOutcome outcome) => outcome switch

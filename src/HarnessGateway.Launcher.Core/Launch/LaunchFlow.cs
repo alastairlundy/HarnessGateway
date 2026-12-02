@@ -387,12 +387,13 @@ public sealed class LaunchFlow
             {
                 string modelId = ModelOf(launch) ?? string.Empty;
                 ModelEffortValues effortValues = _reasoningOptionsLookup.Get(modelId, catalog);
-                bool attributedToOpenAI = IsAttributedToOpenAI(
-                    modelId, catalog, out bool attributionDetermined);
+                (bool attributionDetermined, bool attributedToOpenAI, bool attributedToAnthropic) =
+                    ModelAttribution.Resolve(modelId, catalog);
                 ReasoningValidationInput validationInput = new(
                     adapter.Metadata.CommandName,
                     modelId,
                     attributedToOpenAI,
+                    attributedToAnthropic,
                     effortValues.Values,
                     requestedLevel!,
                     attributionDetermined);
@@ -907,72 +908,6 @@ public sealed class LaunchFlow
         _ => throw new InvalidOperationException(
             $"unexpected launch resolution case '{launch.GetType().Name}'"),
     };
-
-    /// <summary>
-    /// Whether the catalog identifies the resolved model as an OpenAI model.
-    /// Only this attribution unlocks the Codex <c>max</c>/<c>ultra</c> special
-    /// case; a model the catalog does not know is not attributed to anyone.
-    /// A model listed under the catalog's own OpenAI provider counts. So does
-    /// one listed under a different hosting provider (Azure OpenAI, Amazon
-    /// Bedrock) whose canonical id names OpenAI as the author: the host does
-    /// not change which model it is. The provider a reference is qualified
-    /// with is a routing detail, not an authorship claim.
-    /// <paramref name="attributionDetermined"/> reports whether the catalog
-    /// listed the model at all. A null or incomplete catalog leaves it false,
-    /// so the caller can tell "not attributed to OpenAI" from "no data".
-    /// </summary>
-    private static bool IsAttributedToOpenAI(
-        string modelId,
-        AICatalog? catalog,
-        out bool attributionDetermined)
-    {
-        attributionDetermined = false;
-        if (catalog is null || string.IsNullOrWhiteSpace(modelId))
-        {
-            return false;
-        }
-
-        int separator = modelId.IndexOf('/');
-        string bareId = separator > 0 ? modelId[(separator + 1)..] : modelId;
-
-        foreach ((string providerId, AIProviderInfo provider) in catalog.Providers)
-        {
-            if (provider.Models is null)
-            {
-                continue;
-            }
-
-            bool openAIProvider = string.Equals(providerId, "openai", StringComparison.OrdinalIgnoreCase)
-                                  || string.Equals(provider.Name, "openai", StringComparison.OrdinalIgnoreCase);
-
-            foreach (AIModelInfo model in provider.Models)
-            {
-                bool matches = string.Equals(model.Id, modelId, StringComparison.OrdinalIgnoreCase)
-                               || string.Equals(model.Id, bareId, StringComparison.OrdinalIgnoreCase)
-                               || string.Equals(model.CanonicalModelId, modelId, StringComparison.OrdinalIgnoreCase);
-                if (!matches)
-                {
-                    continue;
-                }
-
-                attributionDetermined = true;
-                if (openAIProvider || HasOpenAICanonicalId(model))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// An <c>openai/&lt;model&gt;</c> canonical id records OpenAI as the model's
-    /// author even when the entry lives under another hosting provider.
-    /// </summary>
-    private static bool HasOpenAICanonicalId(AIModelInfo model) =>
-        model.CanonicalModelId is { Length: > 0 } canonical
-        && canonical.StartsWith("openai/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The launch-time mechanisms are per harness and per mode: a GUI app has

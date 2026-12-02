@@ -1,3 +1,5 @@
+using ModelsDotDevSharp;
+
 namespace HarnessGateway.Launcher.Core.Launch;
 
 /// <summary>
@@ -5,19 +7,24 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// resolves the model and reads the catalog once, then hands this validator
 /// only resolved data in <see cref="ReasoningValidationInput"/>; there is no
 /// catalog or flow dependency here and no per-harness level vocabulary. What
-/// it can prove wrong refuses, the pinned harness special cases are accepted,
-/// and an unconfirmable level warns and proceeds. Codex <c>ultra</c> is the
-/// exception: it stays gated on OpenAI attribution even without catalog data.
+/// it can prove wrong refuses, the pinned harness special cases are accepted
+/// only on an attributed model, and an unconfirmable level warns and
+/// proceeds. Codex <c>ultra</c> and Claude Code <c>ultracode</c> are the
+/// exceptions: both are client features, so without catalog attribution they
+/// stay refused. <see cref="OfferedLevels"/> is the non-deciding read the
+/// wizard builds its choices from; this class's <see cref="Validate"/> is
+/// still the only thing that can accept or refuse a level.
 /// </summary>
 /// <remarks>
 /// The checks are ordered: an explicitly empty level; the Claude Code
-/// <c>ultracode</c> exception; the Codex <c>max</c>/<c>ultra</c> exception
-/// with its OpenAI-attribution condition; the catalog's own effort values;
-/// and finally the no-data warning. A <c>max</c> level whose attribution is
-/// undetermined skips the Codex exception and reaches that warning instead.
-/// An earlier policy of per-adapter documented vocabularies was superseded:
-/// the models.dev catalog is the sole general authority, so an uncataloged
-/// model simply arrives here with no effort values and takes the warning path.
+/// <c>ultracode</c> exception with its Anthropic-attribution condition; the
+/// Codex <c>max</c>/<c>ultra</c> exception with its OpenAI-attribution
+/// condition; the catalog's own effort values; and finally the no-data
+/// warning. A <c>max</c> level whose attribution is undetermined skips the
+/// Codex exception and reaches that warning instead. An earlier policy of
+/// per-adapter documented vocabularies was superseded: the models.dev
+/// catalog is the sole general authority, so an uncataloged model simply
+/// arrives here with no effort values and takes the warning path.
 /// </remarks>
 public sealed class ReasoningLevelValidator
 {
@@ -30,8 +37,10 @@ public sealed class ReasoningLevelValidator
 
     /// <summary>
     /// Returns exactly one outcome for <paramref name="input"/>, in the
-    /// pinned check order. Level and harness comparisons are
-    /// case-insensitive to match the resolver's spelling rules.
+    /// pinned check order: the explicit empty level, then the attribution-
+    /// gated special cases, then the catalog's own effort values, then the
+    /// no-data warning. Level and harness comparisons are case-insensitive
+    /// to match the resolver's spelling rules.
     /// </summary>
     public ReasoningValidationOutcome Validate(ReasoningValidationInput input)
     {
@@ -43,34 +52,10 @@ public sealed class ReasoningLevelValidator
                 EmptyLevelMessage(input.HarnessCommandName));
         }
 
-        // Claude Code's ultracode is known-valid by vendor documentation,
-        // even when the catalog's effort list does not enumerate it.
-        if (IsLevel(input.Level, Ultracode) && IsClaudeCode(input.HarnessCommandName))
+        ReasoningValidationOutcome? gated = GatedSpecialCase(input);
+        if (gated is not null)
         {
-            return new ReasoningValidationOutcome.Accepted();
-        }
-
-        // Codex's max/ultra are known-valid only on models the catalog
-        // attributes to OpenAI. max is a documented effort value that any
-        // model can advertise, so when the catalog cannot list the model at
-        // all, leave it to the general warn-and-proceed rule. ultra is a
-        // Codex client feature with no confirmation in that case, so it keeps
-        // the refusal.
-        bool codexSpecialLevel = IsLevel(input.Level, Max) || IsLevel(input.Level, Ultra);
-        bool unconfirmedMax = !input.AttributionDetermined && IsLevel(input.Level, Max);
-        if (codexSpecialLevel && IsCodex(input.HarnessCommandName) && !unconfirmedMax)
-        {
-            if (input.AttributedToOpenAI)
-            {
-                return new ReasoningValidationOutcome.Accepted();
-            }
-
-            string reason = input.AttributionDetermined
-                ? $"model '{input.ModelId}' is not attributed to OpenAI in the models.dev catalog."
-                : $"the models.dev catalog could not confirm model '{input.ModelId}'.";
-            return new ReasoningValidationOutcome.Refused(
-                $"Refusing to launch {input.HarnessCommandName}: reasoning level '{input.Level}' " +
-                $"is supported only on OpenAI models, and {reason}");
+            return gated;
         }
 
         // The general authority: when the catalog lists effort values for
@@ -91,6 +76,95 @@ public sealed class ReasoningLevelValidator
         return new ReasoningValidationOutcome.Warned(
             $"Reasoning level '{input.Level}' may not be supported by model '{input.ModelId}' " +
             "on this harness; the models.dev catalog has no effort values for it. Launching anyway.");
+    }
+
+    /// <summary>
+    /// The two attribution-gated special cases, in check order: Claude
+    /// Code's <c>ultracode</c> on an Anthropic-attributed model, then
+    /// Codex's <c>max</c>/<c>ultra</c> on an OpenAI-attributed one. Null
+    /// means neither applies and the catalog rule decides. Both are vendor-
+    /// documented rather than catalog-listed, so a proven wrong attribution
+    /// refuses; <c>ultracode</c> and <c>ultra</c> are client features and
+    /// also refuse when the catalog cannot confirm the model, while <c>max</c>
+    /// is a documented effort value any model can advertise and falls
+    /// through to the warn-and-proceed rule instead.
+    /// </summary>
+    private static ReasoningValidationOutcome? GatedSpecialCase(ReasoningValidationInput input)
+    {
+        if (IsLevel(input.Level, Ultracode) && IsClaudeCode(input.HarnessCommandName))
+        {
+            if (input.AttributedToAnthropic)
+            {
+                return new ReasoningValidationOutcome.Accepted();
+            }
+
+            return new ReasoningValidationOutcome.Refused(
+                $"Refusing to launch {input.HarnessCommandName}: reasoning level '{input.Level}' " +
+                $"is supported only on Anthropic Claude models, and {AttributionReason(input, "Anthropic")}");
+        }
+
+        bool codexSpecialLevel = IsLevel(input.Level, Max) || IsLevel(input.Level, Ultra);
+        bool unconfirmedMax = !input.AttributionDetermined && IsLevel(input.Level, Max);
+        if (codexSpecialLevel && IsCodex(input.HarnessCommandName) && !unconfirmedMax)
+        {
+            if (input.AttributedToOpenAI)
+            {
+                return new ReasoningValidationOutcome.Accepted();
+            }
+
+            return new ReasoningValidationOutcome.Refused(
+                $"Refusing to launch {input.HarnessCommandName}: reasoning level '{input.Level}' " +
+                $"is supported only on OpenAI models, and {AttributionReason(input, "OpenAI")}");
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The refusal's trailing clause: a proven negative names the author the
+    /// catalog instead gives the model, while a catalog that never listed
+    /// the model reports that it could not confirm it.
+    /// </summary>
+    private static string AttributionReason(ReasoningValidationInput input, string author) =>
+        input.AttributionDetermined
+            ? $"model '{input.ModelId}' is not attributed to {author} in the models.dev catalog."
+            : $"the models.dev catalog could not confirm model '{input.ModelId}'.";
+
+    /// <summary>
+    /// The pinned levels <see cref="Validate"/> would accept for this
+    /// harness and model: Codex's <c>max</c>/<c>ultra</c> only on an
+    /// OpenAI-attributed model, Claude Code's <c>ultracode</c> only on an
+    /// Anthropic-attributed one, and nothing at all when the catalog cannot
+    /// confirm the model - every pinned level is refused or unproven in that
+    /// case. This is a query, not a decision: it never refuses a level, and
+    /// <see cref="Validate"/> stays the only thing that can. The wizard
+    /// builds its choice lines from it, so the set it offers cannot drift
+    /// from the set the launch path accepts.
+    /// </summary>
+    public static IReadOnlyList<string> OfferedLevels(
+        string harnessCommandName,
+        string modelId,
+        AICatalog? catalog)
+    {
+        (bool determined, bool openAi, bool anthropic) =
+            ModelAttribution.Resolve(modelId, catalog);
+
+        if (!determined)
+        {
+            return [];
+        }
+
+        if (IsClaudeCode(harnessCommandName) && anthropic)
+        {
+            return [Ultracode];
+        }
+
+        if (IsCodex(harnessCommandName) && openAi)
+        {
+            return [Max, Ultra];
+        }
+
+        return [];
     }
 
     /// <summary>

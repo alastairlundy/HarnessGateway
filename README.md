@@ -259,9 +259,10 @@ fetches the endpoint's model list (it appends `/models` to your configured path,
 [Endpoint conventions](#endpoint-conventions)) to fill in your choices, and falls back to
 free text if that request fails. For a harness that can take a level interactively, it
 asks for a reasoning level after the model step, offering that model's catalog effort
-values plus a `[manual]` entry for a level the catalog does not list (the pinned
-`ultracode` and `max`/`ultra` are reachable only that way), or free text when the
-catalog has none; the answer is per-run only and is still checked at launch. Nothing it
+values plus any pinned level the validator would accept for that harness and model
+(`ultracode` for Claude Code on an Anthropic model, `max`/`ultra` for Codex on an
+OpenAI one), a `[manual]` entry for anything else, or free text when the catalog has
+none; the answer is per-run only and is still checked at launch. Nothing it
 collects gets saved. Options
 without a harness are a parse error, not a silently ignored flag. An aborted
 wizard run exits with the same code the direct `launch` path returns for the
@@ -340,19 +341,22 @@ The launcher checks the level before starting the harness, using the effort
 values the [models.dev catalog](#models-and-provider-disambiguation) lists for
 the resolved model. A level among them is accepted. Three cases the catalog
 alone can't decide are handled explicitly: an empty level is refused,
-`ultracode` is accepted for Claude Code, and `max` or `ultra` are accepted for
-Codex only on models the catalog attributes to OpenAI. Attribution follows the
-model, not the host. An OpenAI model listed under Azure OpenAI or Amazon
-Bedrock still counts when the catalog records an `openai/` canonical id for it.
-When the catalog lists effort values but the level is not among them - including
-Codex `max`/`ultra` on a model that isn't attributed to OpenAI - the launch is
-refused with exit code 3. When the catalog has no effort values for the model
-(an uncataloged model, a cold cache, or a failed fetch), the launcher prints a
-warning to stderr and launches anyway: what it cannot prove wrong is never
-treated as invalid. That includes Codex `max`, which is a documented effort
-value any model can advertise. Codex `ultra` is the exception: it is a Codex
-client feature, so without catalog data the launcher still refuses it with exit
-code 3.
+`ultracode` is accepted for Claude Code only on models the catalog attributes
+to Anthropic, and `max` or `ultra` are accepted for Codex only on models the
+catalog attributes to OpenAI. Attribution follows the model, not the host. An
+OpenAI model listed under Azure OpenAI or Amazon Bedrock still counts when the
+catalog records an `openai/` canonical id for it, and an Anthropic model
+hosted elsewhere counts the same way with `anthropic/`. When the catalog lists
+effort values but the level is not among them - including Codex `max`/`ultra`
+on a model that isn't attributed to OpenAI, or Claude Code `ultracode` on a
+model that isn't attributed to Anthropic - the launch is refused with exit
+code 3. When the catalog has no effort values for the model (an uncataloged
+model, a cold cache, or a failed fetch), the launcher prints a warning to
+stderr and launches anyway: what it cannot prove wrong is never treated as
+invalid. That includes Codex `max`, which is a documented effort value any
+model can advertise. The two client features are the exceptions: Codex
+`ultra` and Claude Code `ultracode` are not effort values, so without
+catalog attribution the launcher still refuses them with exit code 3.
 
 A level reaches the harness only where one has a launch-time mechanism:
 `--effort` for Claude Code, `-c model_reasoning_effort=<level>` for Codex,
