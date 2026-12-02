@@ -128,7 +128,7 @@ public sealed class PiAdapter : IHarnessAdapter, INonInteractiveLaunchAdapter
         if (reasoningLevel is { Length: > 0 })
         {
             args.Add("--thinking");
-            args.Add(reasoningLevel);
+            args.Add(reasoningLevel.ToLowerInvariant());
         }
 
         return args;
