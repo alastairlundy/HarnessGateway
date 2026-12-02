@@ -484,13 +484,10 @@ public sealed class LaunchFlow
                 return new LaunchRefused(LaunchRefusalKind.ProviderBlockConflict, ex.Message);
             }
 
-            // Adapters read validatedLevel from the ResolvedLaunch payload
-            // above. Copy the same level onto the plan for tests. It is null
-            // when no level was requested or this harness/mode has no
-            // mechanism. The level never goes on the launcher's environment or
-            // on a configuration action.
-            plan = plan with { ReasoningLevel = validatedLevel };
-
+            // The validated level went to the adapter on the ResolvedLaunch
+            // payload above. The plan carries no level of its own, and that
+            // value never goes on the launcher's environment or on a
+            // configuration action.
             if (adapter.Metadata.Kind == HarnessKind.Gui)
             {
                 // Configuration goes only on the surfaces the harness declares:

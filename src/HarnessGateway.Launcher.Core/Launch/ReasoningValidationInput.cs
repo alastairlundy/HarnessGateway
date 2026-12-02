@@ -6,9 +6,11 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// attributes that model to OpenAI, whether the catalog actually lists the
 /// model (so a missing catalog cannot be read as a negative), the catalog's
 /// effort values for it (empty when the catalog carries none), and the
-/// requested level. The caller resolves the model and reads the catalog
-/// once; this record has no catalog or flow dependency of its own, so the
-/// rules stay testable with hand-built inputs.
+/// requested level. Every caller passes <c>AttributionDetermined</c>
+/// explicitly; it has no default, so an omitted value cannot silently turn
+/// missing catalog data into a proven negative. The caller resolves the
+/// model and reads the catalog once; this record has no catalog or flow
+/// dependency of its own, so the rules stay testable with hand-built inputs.
 /// </summary>
 public sealed record ReasoningValidationInput(
     string HarnessCommandName,
@@ -16,4 +18,4 @@ public sealed record ReasoningValidationInput(
     bool AttributedToOpenAI,
     IReadOnlyList<string> CatalogEffortValues,
     string Level,
-    bool AttributionDetermined = true);
+    bool AttributionDetermined);

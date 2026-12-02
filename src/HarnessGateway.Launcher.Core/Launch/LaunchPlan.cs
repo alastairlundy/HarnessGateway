@@ -7,11 +7,9 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// that must land first, and an optional process the runner runs to completion
 /// before that spawn. Adapters read the validated reasoning level from
 /// <see cref="ResolvedLaunch.ReasoningLevel"/> and compose it into their own
-/// flag before the plan exists. The flow copies the applied level into
-/// <c>ReasoningLevel</c> after it builds the plan. Tests assert that field. No
-/// runner or adapter reads it. The level is never a
-/// <see cref="ConfigurationAction"/> and never a launcher-process environment
-/// change.
+/// flag before the plan exists, so the plan carries no level of its own. The
+/// level is never a <see cref="ConfigurationAction"/> and never a
+/// launcher-process environment change.
 /// </summary>
 /// <remarks>
 /// The pre-launch process is deliberately not a <see cref="ConfigurationAction"/>:
@@ -24,5 +22,4 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// </remarks>
 public sealed record LaunchPlan(ProcessConfiguration Process,
     IReadOnlyList<ConfigurationAction> ConfigurationActions,
-    ProcessConfiguration? PreLaunchProcess = null,
-    string? ReasoningLevel = null);
+    ProcessConfiguration? PreLaunchProcess = null);
