@@ -560,11 +560,16 @@ new FakeTerminalProbe(),
             DefaultSettings("test-backend"));
         try
         {
-            LaunchOutcome outcome = await flow.ExecuteAsync(
-                new LaunchRequest("TestAgent", null, null, null, null, ["reasoning"], null,
-                    ReasoningLevel: "high"));
+            // Wrapped in the capture gate: validation warns on stderr about the
+            // uncataloged empty model, and that write must not bleed into whoever
+            // holds Console.Error redirected.
+            (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+                flow.ExecuteAsync(
+                    new LaunchRequest("TestAgent", null, null, null, null, ["reasoning"], null,
+                        ReasoningLevel: "high")));
 
             await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+            await Assert.That(error).Contains("may not be supported");
 
             LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
             await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("high");
@@ -624,11 +629,16 @@ new FakeTerminalProbe(),
         concurrentStore = new SettingsStore(settingsDir);
         try
         {
-            LaunchOutcome outcome = await flow.ExecuteAsync(
-                new LaunchRequest("TestAgent", null, null, null, null,
-                    ["reasoning"], null, ReasoningLevel: "high"));
+            // Wrapped in the capture gate: validation warns on stderr about the
+            // uncataloged empty model, and that write must not bleed into whoever
+            // holds Console.Error redirected.
+            (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+                flow.ExecuteAsync(
+                    new LaunchRequest("TestAgent", null, null, null, null,
+                        ["reasoning"], null, ReasoningLevel: "high")));
 
             await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+            await Assert.That(error).Contains("may not be supported");
 
             LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
             await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("high");
@@ -687,11 +697,16 @@ new FakeTerminalProbe(),
             DefaultSettings("test-backend"));
         try
         {
-            LaunchOutcome outcome = await flow.ExecuteAsync(
-                new LaunchRequest("TestAgent", null, null, null, "gpt-5",
-                    ["config", "model", "reasoning"], null, ReasoningLevel: "medium"));
+            // Wrapped in the capture gate: validation warns on stderr about the
+            // uncataloged model, and that write must not bleed into whoever holds
+            // Console.Error redirected.
+            (LaunchOutcome outcome, string error) = await ConsoleErrorCapture.RunAsync(() =>
+                flow.ExecuteAsync(
+                    new LaunchRequest("TestAgent", null, null, null, "gpt-5",
+                        ["config", "model", "reasoning"], null, ReasoningLevel: "medium")));
 
             await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+            await Assert.That(error).Contains("may not be supported");
 
             LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
             await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("medium");
