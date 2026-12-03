@@ -8,58 +8,36 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Added
 
-- One-shot non-interactive mode via `-p`/`--print` for harnesses that
-  implement it (claude-code, opencode, kilo, copilot, codex, pi). A prompt comes
-  from the flag value or stdin; GUI harnesses refuse.
+- One-shot non-interactive mode via `-p`/`--print` for harnesses that implement it (claude-code, opencode, kilo, copilot, codex, pi). A prompt comes from the flag value or stdin; GUI harnesses refuse.
+- Reasoning levels pass through to the harness. `--reasoning LEVEL` (`-r LEVEL`) wins over the saved `defaultReasoningLevel`, which wins over the harness's own default. `--persist reasoning` saves the per-run level as the global default (a launch with no `--reasoning` writes nothing), and `config set defaultReasoningLevel <level>` writes the same default directly. The wizard asks for a level after the model step on harnesses that can take one interactively, offering only levels the launch validator would accept plus a manual entry. Each harness receives the level through its own flag: `--effort` for Claude Code, `-c model_reasoning_effort=<level>` for Codex, `--reasoning-effort` for Copilot CLI, `--thinking` for Pi, and `--variant` for Kilo and OpenCode one-shot runs. A harness with no launch-time knob in the selected mode warns and launches without the level.
+- The launcher checks a reasoning level before spawning the harness, when the harness has a launch-time mechanism. The check reads the effort values the models.dev catalog lists for the resolved model. The launcher accepts a listed level and refuses an empty level, or one the catalog disproves, with exit 3. When the catalog cannot decide a level (no effort values, a cold cache, or a failed fetch), the launcher warns on stderr and launches anyway. Two client features are exceptions. The launcher accepts Codex `ultra` and Claude Code `ultracode` only on models the catalog attributes to OpenAI and Anthropic, and refuses them when attribution cannot be established, whatever else the catalog says. The launcher accepts Codex `max` on OpenAI-attributed models as the harness Max mode, and on any model that lists `max` in its own effort values. Attribution follows the model's canonical id, so an OpenAI model served through Azure or Bedrock still counts.
+- The config command gains three verbs. `config clear` removes a saved default without touching provider entries. `defaultReasoningLevel` is global, while `defaultModel` takes an optional provider and without one clears every provider's default model. An unknown key exits 2 and an unknown provider exits 8. `config reset` asks for confirmation on an interactive terminal, then wipes every saved provider, default, and stored key; with no terminal to answer it exits 2 and points at `--yes`. A settings write or credential-store failure is reported on stderr and exits 7. `config path` prints the settings file's absolute path as one line and writes nothing.
+- `provider add` and `provider set-key` accept `--key-env VAR` to read the API key from that variable in the launcher's own environment at invocation, so the secret never enters shell history; the settings file still stores only the opaque `hgkey:` reference. Passing both flags together, or naming a variable that is unset or empty, exits 2 and writes nothing.
+- Saved models can carry their own endpoint. `provider model add <provider> <name> --endpoint URL` stores an override for that one model, so a single provider entry can serve a gateway that exposes a different endpoint per model. At launch the effective model's stored endpoint applies when its entry carries one, unless a complete `--endpoint` and `--protocol` pair is passed. The pair replaces both and ignores the stored override, and the wizard follows the same precedence. `provider model list` now prints each entry's protocol and endpoint next to its name.
+- The launcher disambiguates bare `-m`/`--model` names across harness-side providers at the launch handoff. It looks the name up in a local models.dev catalog snapshot and sends the harness a qualified `provider/model` reference when exactly one harness-side provider matches. Several matches open a picker on a terminal; with no terminal, or with the new `--non-interactive` flag, the launch refuses with exit 14 and prints the references to re-run with. No match passes the name through with a warning, and an unavailable catalog falls back to that same pass-through with a notice instead of failing the launch. A qualified reference also matches a saved entry through the bare name it carries, so a re-run with a recommended reference resolves to that entry instead of tripping the unlisted-model guard. Qualification runs only for harnesses that resolve model references in their own catalog, today `pi`; the others take the model as resolved from the provider entry.
+- The launcher caches the disambiguation snapshot in the per-OS cache directory, refreshes it when it is older than an hour, and fetches it at most once per launch. A slash-bearing reference only passes through as provider-qualified when its first segment names a catalog provider. Otherwise the launcher counts matching providers exactly as it does for a bare name, because model IDs themselves contain slashes and several providers list the same one.
+- `--clean-env` opts into the Environment Variable Scrub. The spawned harness process loses the ambient `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `ZAI_API_KEY` variables, which otherwise authenticate extra harness-side providers and widen model ambiguity. The launcher never scrubs its own environment, and the resolved provider's key still reaches the child, so the chosen provider stays authenticated.
 
 ### Changed
 
-- Availability is now three states - found, absent, unknown - instead of a
-  yes/no. A probe that could not run (a spawn failure, a cancelled launch, a
-  missing `which`) used to collapse into "not installed", so an installed
-  harness could be refused with an install instruction it did not need and
-  annotated `(not installed)` in the wizard's list. A failed check now
-  refuses with what actually went wrong - harness, cause, and detection
-  command - and carries no install hint at all; the wizard annotates it
-  `(check failed)` instead.
-- Where a harness is reported as not installed, the message now carries the
-  PATH caveat: the probe sees only this process's PATH, so a harness
-  installed elsewhere is indistinguishable from one that was never
-  installed.
+- Availability is now three states - found, absent, unknown - instead of a yes/no. A probe that could not run (a spawn failure, a cancelled launch, a missing `which`) used to collapse into "not installed", so an installed harness could be refused with an install instruction it did not need and annotated `(not installed)` in the wizard's list. A failed check now refuses with what actually went wrong - harness, cause, and detection command - and carries no install hint at all; the wizard annotates it `(check failed)` instead.
+- Where a harness is reported as not installed, the message now carries the PATH caveat: the probe sees only this process's PATH, so a harness installed elsewhere is indistinguishable from one that was never installed.
+- The wizard renders state on its choices: an uninstalled harness draws its whole line in red, protocol-incompatible harnesses and models carry an `incompatible: <protocols>` annotation in orange, and the list marks an incompatible model rather than dropping it. Codex and Claude Code now show their vendor display names, "Codex CLI" and "Claude Code", in the wizard's list and the launcher's messages. Their command identifiers keep working as input.
+- Release binaries are now Native AOT. Every shipped archive and installer carries a single self-contained executable of about 10 MB per platform, where 0.1.1 shipped roughly 80 MB.
 
 ### Fixed
 
-- An interactive `codex` launch now stops codex's shared app-server daemon
-  before the TUI starts. The TUI attaches to an already-running daemon, whose
-  environment is fixed when it spawns, so the launch's API key never reached
-  it. Every request failed with `Missing environment variable:
-  HARNESSGATEWAY_API_KEY` while the identical `-p`/`--print` launch worked.
-  The TUI now starts a fresh daemon that inherits the launch's environment.
-- Interactive TUI launches no longer paint into a hidden console on Windows.
-  The child now shares the launcher's own console window, so Claude Code and
-  other TUIs render where the user can see them instead of leaving a bare
-  caret. Shell execution stays off, so the launch's environment variables
-  (base URLs and keys) still reach the child.
-- An interactive terminal launch now refuses with exit 13 when stdin or
-  stdout is redirected or piped, instead of handing the child handles nobody
-  can read. Pass `-p`/`--print "<prompt>"` for a one-shot non-interactive run.
-- The `/responses` path segment is stripped only for harnesses that append it
-  themselves, so an endpoint that already ends in `/responses` is not doubled
-  for the OpenAI Chat Completions and Anthropic paths.
-- Windows-only spawn failures are gone: any process the launcher started -
-  a harness, or the `where`/`which` availability probe every CLI harness runs
-  first - could intermittently fail with `Win32Exception: Access is denied`.
-  Where it landed decided what you saw: an exit-7 `Launch failed:` error; an
-  installed harness wrongly refused with the install hint (the probe
-  swallowed the fault); or, on an interactive `codex` launch, the same
-  swallowed fault in the best-effort `codex app-server daemon stop` step,
-  after which the TUI fell back to the stale daemon and reported `Missing
-  environment variable: HARNESSGATEWAY_API_KEY` again. The cause was
-  upstream in CliInvoke, which pinned every child to CPUs 0-15 from its
-  start hook, so a child that exited first made that call fail. CliInvoke
-  3.2.0 treats a setter failure during the exit transition as benign, and
-  the dependency is bumped to it. That bump also clears the intermittent
-  Windows CI flake the same cause produced in the test suite.
+- An interactive `codex` launch now stops codex's shared app-server daemon before the TUI starts. The TUI attaches to an already-running daemon, whose environment is fixed when it spawns, so the launch's API key never reached it. Every request failed with `Missing environment variable: HARNESSGATEWAY_API_KEY` while the identical `-p`/`--print` launch worked. The TUI now starts a fresh daemon that inherits the launch's environment.
+- Interactive TUI launches no longer paint into a hidden console on Windows. The child now shares the launcher's own console window, so Claude Code and other TUIs render where the user can see them instead of leaving a bare caret. Shell execution stays off, so the launch's environment variables (base URLs and keys) still reach the child.
+- An interactive terminal launch now refuses with exit 13 when stdin or stdout is redirected or piped, instead of handing the child handles nobody can read. Pass `-p`/`--print "<prompt>"` for a one-shot non-interactive run.
+- The `/responses` path segment is stripped only for harnesses that append it themselves, so an endpoint that already ends in `/responses` is not doubled for the OpenAI Chat Completions and Anthropic paths.
+- Windows-only spawn failures are gone: any process the launcher started - a harness, or the `where`/`which` availability probe every CLI harness runs first - could intermittently fail with `Win32Exception: Access is denied`. Where it landed decided what you saw: an exit-7 `Launch failed:` error; an installed harness wrongly refused with the install hint (the probe swallowed the fault); or, on an interactive `codex` launch, the same swallowed fault in the best-effort `codex app-server daemon stop` step, after which the TUI fell back to the stale daemon and reported `Missing environment variable: HARNESSGATEWAY_API_KEY` again. The cause was upstream in CliInvoke, which pinned every child to CPUs 0-15 from its start hook, so a child that exited first made that call fail. CliInvoke 3.2.0 treats a setter failure during the exit transition as benign, and the dependency is bumped to it. That bump also clears the intermittent Windows CI flake the same cause produced in the test suite.
+- The wizard's protocol gates no longer abort or loop when a stored model carries its own protocol. A stored model's protocol now outranks the provider default, the harness-step gate yields when a stored model can supply the protocol, and the wizard re-verifies the protocol after the model step. The wizard used to abort with exit 3 even though an installed harness spoke the stored model's protocol, and a model-protocol retry could bounce between the two gates forever.
+- The wizard escapes the endpoint and model name before drawing its session line, so a bracket-bearing value such as an IPv6 literal no longer crashes the prompt.
+- Claude Code launches no longer refuse a gateway model the saved list does not contain. The launcher waives the unlisted-model guard for claude-code. With a model set, the launch disables Claude Code's assumed one-million-token context-window enforcement, so the harness compacts only after the API rejects the conversation.
+- Kilo launches register the chosen model in the session's inline config and pass Kilo's `provider_id/model_id` reference on `--model`, with the Chat Completions protocol mapped to Kilo's `openai-compatible` provider id. Without the registration Kilo rejected the model with `Model not found`, and without the remap the chat protocol targeted Kilo's Responses-API provider id.
+- OpenCode launches pass `--standalone` in both one-shot and interactive mode, so the inline config content carrying the endpoint, key, and model applies to the session.
+- The codex config block the launcher writes for a custom endpoint now sets `requires_openai_auth = false`, and codex no longer demands OpenAI authentication against a gateway. `codex exec` one-shot launches also pass `--skip-git-repo-check`, so they run outside a git repository.
 
 [0.1.2]: https://github.com/alastairlundy/HarnessGateway/compare/0.1.1...HEAD
 
@@ -67,37 +45,17 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Added
 
-- The Windows MSI installer now adds its install directory to PATH for both
-  scopes: the machine PATH on per-machine installs, the invoking user's PATH on
-  per-user installs. The existing PATH is extended, never replaced, and
-  uninstalling removes the entry. Already-open terminals need to be restarted
-  to pick up the change.
-- The wizard asks for the protocol before the endpoint URL when adding a fresh
-  provider, so the endpoint prompt can match its hint to the protocol:
-  OpenAI-style bases keep `/v1`, Anthropic-style bases omit it because Claude
-  Code appends `/v1/messages` itself.
-- A new "Endpoint conventions" section in the README documents the
-  per-protocol `/v1` placement, the pass-through-unchanged policy, and the
-  model-list request shape.
+- The Windows MSI installer now adds its install directory to PATH for both scopes: the machine PATH on per-machine installs, the invoking user's PATH on per-user installs. The existing PATH is extended, never replaced, and uninstalling removes the entry. Already-open terminals need to be restarted to pick up the change.
+- The wizard asks for the protocol before the endpoint URL when adding a fresh provider, so the endpoint prompt can match its hint to the protocol: OpenAI-style bases keep `/v1`, Anthropic-style bases omit it because Claude Code appends `/v1/messages` itself.
+- A new "Endpoint conventions" section in the README documents the per-protocol `/v1` placement, the pass-through-unchanged policy, and the model-list request shape.
 
 ### Fixed
 
-- The wizard no longer crashes with `Could not find color or style add` once
-  any provider is configured: provider names read from settings and the
-  literal `[add new provider]` choice are escaped before Spectre renders them
-  as markup.
-- Model-list requests keep the configured endpoint's base path and query. A
-  base such as `https://host/my-gateway?x=1` now fetches
-  `https://host/my-gateway/models?x=1` instead of discarding the prefix; a
-  trailing `/models` segment is never doubled, a bare origin still fetches
-  `/v1/models`, and a scheme-relative `//` path can no longer swap the host.
-- The launch path's trailing-slash trim now touches only the URL's path
-  portion, so a query ending in `/` survives intact.
-- The wizard endpoint step and the saved-provider picker validate typed and
-  stored base URLs as absolute http(s) URLs, refusing with a proper message
-  instead of throwing `UriFormatException`.
-- Release archives keep the documented `harnessgateway-<rid>.<ext>` names
-  instead of carrying a `HarnessGateway.<version>.` segment.
+- The wizard no longer crashes with `Could not find color or style add` once any provider is configured: provider names read from settings and the literal `[add new provider]` choice are escaped before Spectre renders them as markup.
+- Model-list requests keep the configured endpoint's base path and query. A base such as `https://host/my-gateway?x=1` now fetches `https://host/my-gateway/models?x=1` instead of discarding the prefix; a trailing `/models` segment is never doubled, a bare origin still fetches `/v1/models`, and a scheme-relative `//` path can no longer swap the host.
+- The launch path's trailing-slash trim now touches only the URL's path portion, so a query ending in `/` survives intact.
+- The wizard endpoint step and the saved-provider picker validate typed and stored base URLs as absolute http(s) URLs, refusing with a proper message instead of throwing `UriFormatException`.
+- Release archives keep the documented `harnessgateway-<rid>.<ext>` names instead of carrying a `HarnessGateway.<version>.` segment.
 
 [0.1.1]: https://github.com/alastairlundy/HarnessGateway/releases/tag/0.1.1
 
