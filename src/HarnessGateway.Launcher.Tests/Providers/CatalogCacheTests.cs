@@ -388,6 +388,10 @@ public class CatalogCacheTests
             AIModelReasoningOption? reasoningOption = model.ReasoningOptions?.FirstOrDefault();
             await Assert.That(reasoningOption).IsNotNull();
             await Assert.That(reasoningOption!.Type).IsEqualTo(AIModelReasoningOptionType.Effort);
+            await Assert.That(reasoningOption.Values).IsNotNull();
+            await Assert.That(reasoningOption.Values!.Count).IsEqualTo(2);
+            await Assert.That(reasoningOption.Values![0]).IsEqualTo("low");
+            await Assert.That(reasoningOption.Values![1]).IsEqualTo("medium");
 
             await Assert.That(catalog.Models.Count).IsEqualTo(1);
             await Assert.That(catalog.Models.ContainsKey("anthropic/claude-sonnet-4-5")).IsTrue();
@@ -467,6 +471,49 @@ public class CatalogCacheTests
     }
 
     [Test]
+    public async Task Fetch_timeout_is_ten_seconds()
+    {
+        await Assert.That(CatalogCache.FetchTimeout).IsEqualTo(TimeSpan.FromSeconds(10));
+    }
+
+    [Test]
+    public async Task A_fetch_that_exceeds_the_bound_degrades()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            // A short injected bound stands in for the ten-second default, so
+            // the test never waits out the real clock.
+            CatalogCache cache = new(
+                new HangingCatalogRepository(),
+                new FakeTimeProvider(Baseline),
+                Path.Combine(dir, "models-dev-catalog.json"),
+                TimeSpan.FromMilliseconds(50));
+
+            CatalogCacheResult result = await cache.GetCatalogAsync();
+
+            await Assert.That(result.Catalog).IsNull();
+            await Assert.That(result.DegradedWarning).IsEqualTo(CatalogCache.DegradedWarning);
+            await Assert.That(
+                File.Exists(Path.Combine(dir, "models-dev-catalog.json"))).IsFalse();
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>A repository that never completes on its own and honours cancellation.</summary>
+    private sealed class HangingCatalogRepository : ICatalogRepository
+    {
+        public async Task<AICatalog> GetCatalogAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            return new AICatalog();
+        }
+    }
+
+    [Test]
     public async Task Composition_registers_the_models_dev_client_and_the_cache()
     {
         // Mirrors the composition root: the package's client services,
@@ -476,9 +523,12 @@ public class CatalogCacheTests
         services.AddSingleton(serviceProvider => new CatalogCache(
             serviceProvider.GetRequiredService<ICatalogRepository>(),
             TimeProvider.System));
+        services.AddSingleton(serviceProvider => new ReasoningOptionsLookup(
+            serviceProvider.GetRequiredService<CatalogCache>()));
         using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(provider.GetRequiredService<ICatalogRepository>()).IsNotNull();
         await Assert.That(provider.GetRequiredService<CatalogCache>()).IsNotNull();
+        await Assert.That(provider.GetRequiredService<ReasoningOptionsLookup>()).IsNotNull();
     }
 }

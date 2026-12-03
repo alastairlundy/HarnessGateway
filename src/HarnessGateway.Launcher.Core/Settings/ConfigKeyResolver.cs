@@ -2,9 +2,9 @@ namespace HarnessGateway.Launcher.Core.Settings;
 
 /// <summary>
 /// The closed typed key set over <see cref="LauncherSettings"/>: exactly
-/// <c>defaultProvider</c>, read-only <c>schemaVersion</c> and <c>providers</c>
-/// (names only), and the per-entry fields
-/// <c>providers.&lt;name&gt;.endpoint</c>,
+/// <c>defaultProvider</c>, <c>defaultReasoningLevel</c>, read-only
+/// <c>schemaVersion</c> and <c>providers</c> (names only), and the per-entry
+/// fields <c>providers.&lt;name&gt;.endpoint</c>,
 /// <c>providers.&lt;name&gt;.protocol</c>,
 /// <c>providers.&lt;name&gt;.defaultModel</c>. Nothing here addresses secret
 /// material, provider creation/deletion, or raw JSON paths - unknown or
@@ -22,6 +22,11 @@ public static class ConfigKeyResolver
         if (string.Equals(key, "defaultProvider", StringComparison.Ordinal))
         {
             return Ok(settings.DefaultProvider);
+        }
+
+        if (string.Equals(key, "defaultReasoningLevel", StringComparison.Ordinal))
+        {
+            return Ok(settings.DefaultReasoningLevel);
         }
 
         if (string.Equals(key, "schemaVersion", StringComparison.Ordinal))
@@ -72,6 +77,14 @@ public static class ConfigKeyResolver
             return SetDefaultProvider(settings, value);
         }
 
+        if (string.Equals(key, "defaultReasoningLevel", StringComparison.Ordinal))
+        {
+            // A plain global value: neither the provider-switch validation the
+            // default pointer carries nor a config-file backup applies here -
+            // this is a launcher-settings write, not a harness config action.
+            return SetDefaultReasoningLevel(settings, value);
+        }
+
         if (string.Equals(key, "schemaVersion", StringComparison.Ordinal))
         {
             return Fail(
@@ -106,6 +119,94 @@ public static class ConfigKeyResolver
         return Fail(ConfigKeyFailure.UnknownKey, UnknownKeyMessage(key));
     }
 
+    /// <summary>
+    /// Clears one of the two global defaults. <c>defaultReasoningLevel</c> is
+    /// global and takes no provider; <c>defaultModel</c> is scoped to one named
+    /// provider, or to every provider when no name is supplied. Nothing outside
+    /// the addressed value changes, and a clear of an already-empty value is
+    /// idempotent.
+    /// </summary>
+    public static ConfigKeyResult Clear(LauncherSettings settings, string key, string? provider = null)
+    {
+        if (string.Equals(key, "defaultReasoningLevel", StringComparison.Ordinal))
+        {
+            return ClearReasoningLevel(settings, provider);
+        }
+
+        if (string.Equals(key, "defaultModel", StringComparison.Ordinal))
+        {
+            return provider is null
+                ? ClearEveryDefaultModel(settings)
+                : ClearOneDefaultModel(settings, provider);
+        }
+
+        return Fail(
+            ConfigKeyFailure.UnknownKey,
+            $"Unknown settings key '{key}' for 'config clear'. Clearable keys: " +
+            "defaultReasoningLevel, defaultModel.");
+    }
+
+    private static ConfigKeyResult ClearReasoningLevel(LauncherSettings settings, string? provider)
+    {
+        if (provider is not null)
+        {
+            return Fail(
+                ConfigKeyFailure.InvalidValue,
+                "'defaultReasoningLevel' is a global setting; do not name a provider.");
+        }
+
+        const string message = "Default reasoning level cleared.";
+        if (string.IsNullOrEmpty(settings.DefaultReasoningLevel))
+        {
+            return Cleared(settings, message);
+        }
+
+        return new ConfigKeyResult
+        {
+            Settings = settings with { DefaultReasoningLevel = string.Empty },
+            Message = message,
+        };
+    }
+
+    private static ConfigKeyResult ClearOneDefaultModel(LauncherSettings settings, string provider)
+    {
+        int index = settings.Providers.FindIndex(b =>
+            string.Equals(b.Name, provider, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            return Fail(ConfigKeyFailure.UnknownProviderName, $"unknown provider name '{provider}'.");
+        }
+
+        Provider entry = settings.Providers[index];
+        string message = $"Default model cleared for provider '{entry.Name}'.";
+        if (entry.DefaultModel is null)
+        {
+            return Cleared(settings, message);
+        }
+
+        settings.Providers[index] = entry with { DefaultModel = null };
+        return new ConfigKeyResult { Settings = settings, Message = message };
+    }
+
+    private static ConfigKeyResult ClearEveryDefaultModel(LauncherSettings settings)
+    {
+        const string message = "Default model cleared for all providers.";
+        if (settings.Providers.All(b => b.DefaultModel is null))
+        {
+            return Cleared(settings, message);
+        }
+
+        for (int index = 0; index < settings.Providers.Count; index++)
+        {
+            settings.Providers[index] = settings.Providers[index] with { DefaultModel = null };
+        }
+
+        return new ConfigKeyResult { Settings = settings, Message = message };
+    }
+
+    private static ConfigKeyResult Cleared(LauncherSettings settings, string message) =>
+        new() { AlreadySatisfied = true, Settings = settings, Message = message };
+
     private static ConfigKeyResult SetProviderField(
         LauncherSettings settings, Provider entry, string key, string field, string value)
     {
@@ -135,6 +236,30 @@ public static class ConfigKeyResolver
             default:
                 return ApplyField(settings, entry, key, entry with { DefaultModel = value });
         }
+    }
+
+    /// <summary>
+    /// Writes the global reasoning default verbatim: no provider-scoping, no
+    /// validation against a provider list, and no backup markers. Idempotent -
+    /// re-writing the same level marks the write already satisfied.
+    /// </summary>
+    private static ConfigKeyResult SetDefaultReasoningLevel(LauncherSettings settings, string value)
+    {
+        if (string.Equals(settings.DefaultReasoningLevel, value, StringComparison.Ordinal))
+        {
+            return new ConfigKeyResult
+            {
+                AlreadySatisfied = true,
+                Settings = settings,
+                Message = $"Default reasoning level set to '{value}'.",
+            };
+        }
+
+        return new ConfigKeyResult
+        {
+            Settings = settings with { DefaultReasoningLevel = value },
+            Message = $"Default reasoning level set to '{value}'.",
+        };
     }
 
     /// <summary>
@@ -252,8 +377,9 @@ public static class ConfigKeyResolver
         new() { Failure = failure, Message = message };
 
     private static string UnknownKeyMessage(string key) =>
-        $"Unknown settings key '{key}'. Valid keys: defaultProvider, schemaVersion, providers, " +
-        "providers.<name>.endpoint, providers.<name>.protocol, providers.<name>.defaultModel.";
+        $"Unknown settings key '{key}'. Valid keys: defaultProvider, defaultReasoningLevel, " +
+        "schemaVersion, providers, providers.<name>.endpoint, providers.<name>.protocol, " +
+        "providers.<name>.defaultModel.";
 
     private static string UnaddressableMessage(string key, string name) =>
         $"Unknown settings key '{key}': no provider entry named '{name}'. " +

@@ -3,9 +3,13 @@ using HarnessGateway.Launcher.Core.Configuration;
 namespace HarnessGateway.Launcher.Core.Launch;
 
 /// <summary>
-/// One launch: the harness process to spawn, the configuration actions that
-/// must land first, and an optional process the runner runs to completion
-/// before that spawn.
+/// One launch carries the harness process to spawn, the configuration actions
+/// that must land first, and an optional process the runner runs to completion
+/// before that spawn. Adapters read the validated reasoning level from
+/// <see cref="ResolvedLaunch.ReasoningLevel"/> and compose it into their own
+/// flag before the plan exists, so the plan carries no level of its own. The
+/// level is never a <see cref="ConfigurationAction"/> and never a
+/// launcher-process environment change.
 /// </summary>
 /// <remarks>
 /// The pre-launch process is deliberately not a <see cref="ConfigurationAction"/>:

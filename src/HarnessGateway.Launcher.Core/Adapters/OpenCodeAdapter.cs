@@ -106,10 +106,30 @@ public sealed class OpenCodeAdapter : IHarnessAdapter, INonInteractiveLaunchAdap
             // ArgumentList is non-empty the process library ignores the
             // Arguments string - which is exactly what `run` wants. An empty
             // list (the interactive launch) is the property's default.
-            ArgumentList = printPrompt is null ? ["--standalone"] : ["run", "--standalone", printPrompt],
+            ArgumentList = BuildArguments(printPrompt, request.ReasoningLevel),
         };
 
         return new LaunchPlan(config, []);
+    }
+
+    /// <summary>
+    /// The argv for either mode: the root/TUI command keeps --standalone
+    /// only, while <c>opencode run</c> also takes the prompt and --variant.
+    /// The variant is a run-command flag - the root command has no launch-
+    /// time slot for it - and the model string is never fused with one.
+    /// </summary>
+    private static List<string> BuildArguments(string? printPrompt, string? reasoningLevel)
+    {
+        List<string> args = printPrompt is null
+            ? ["--standalone"]
+            : ["run", "--standalone", printPrompt];
+        if (printPrompt is not null && reasoningLevel is { Length: > 0 })
+        {
+            args.Add("--variant");
+            args.Add(reasoningLevel);
+        }
+
+        return args;
     }
 
     /// <summary>

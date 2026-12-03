@@ -6,6 +6,7 @@ using HarnessGateway.Launcher.Core.Execution;
 using HarnessGateway.Launcher.Core.Providers.Models;
 using HarnessGateway.Launcher.Core.Settings;
 using HarnessGateway.Launcher.Core.Settings.Security;
+using ModelsDotDevSharp;
 
 namespace HarnessGateway.Launcher.Core.Launch;
 
@@ -17,8 +18,8 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// runner fault, config-write fault, cancellation - attempts the restore, and
 /// only <c>--persist config</c> opts out. A restore fault folds to
 /// <see cref="LaunchFailed"/> with <see cref="LaunchFailureKind.Unexpected"/>
-/// (exit 7 upstream) and skips the model persist, which runs strictly after
-/// the try/finally statement.
+/// (exit 7 upstream) and skips the model and reasoning persists, which run
+/// strictly after the try/finally statement.
 /// </summary>
 /// <remarks>
 /// Concrete by design - collaborators come in through the constructor, no
@@ -50,6 +51,8 @@ public sealed class LaunchFlow
     private readonly ITerminalProbe _terminalProbe;
     private readonly CatalogCache _catalogCache;
     private readonly ModelQualifier _modelQualifier;
+    private readonly ReasoningOptionsLookup _reasoningOptionsLookup;
+    private readonly ReasoningLevelValidator _reasoningValidator;
     private readonly IModelChoicePrompt _modelChoicePrompt;
     private readonly IApiKeyScrubList _apiKeyScrubList;
 
@@ -66,6 +69,8 @@ public sealed class LaunchFlow
         ITerminalProbe terminalProbe,
         CatalogCache catalogCache,
         ModelQualifier modelQualifier,
+        ReasoningOptionsLookup reasoningOptionsLookup,
+        ReasoningLevelValidator reasoningValidator,
         IModelChoicePrompt modelChoicePrompt,
         IApiKeyScrubList apiKeyScrubList)
     {
@@ -81,6 +86,8 @@ public sealed class LaunchFlow
         _terminalProbe = terminalProbe;
         _catalogCache = catalogCache;
         _modelQualifier = modelQualifier;
+        _reasoningOptionsLookup = reasoningOptionsLookup;
+        _reasoningValidator = reasoningValidator;
         _modelChoicePrompt = modelChoicePrompt;
         _apiKeyScrubList = apiKeyScrubList;
     }
@@ -97,6 +104,15 @@ public sealed class LaunchFlow
         try
         {
             LauncherSettings settings = await _settingsStore.LoadAsync(ct).ConfigureAwait(false);
+
+            // One level per launch: an explicit per-run value wins even when
+            // it is empty (the validator, not this precedence rule, refuses
+            // that), then the saved default, then no level - which leaves
+            // the harness's own default alone. Nothing here mutates settings.
+            string? requestedLevel = request.ReasoningLevel
+                ?? (ConfigKeyResolver.Get(settings, "defaultReasoningLevel").Value is { Length: > 0 } saved
+                    ? saved
+                    : null);
 
             // Claude Code accepts arbitrary gateway model IDs that are never
             // part of a provider's curated list, so the unlisted-model guard
@@ -274,12 +290,59 @@ public sealed class LaunchFlow
             // passes a provider-scoped one through, but only the catalog can
             // tell that apart from a slashed model ID that needs the match
             // count - so no reference skips the lookup.
-            if (resolvedModel is not null && adapter.Metadata.ResolvesModelsInOwnCatalog)
+            bool qualificationNeeded = resolvedModel is not null
+                                       && adapter.Metadata.ResolvesModelsInOwnCatalog;
+
+            // An explicitly empty level is refused for every harness,
+            // including ones with no launch-time mechanism: the validator's
+            // empty check sits behind the gate below, so without this it
+            // would warn and launch instead of refusing.
+            if (requestedLevel is { Length: 0 })
+            {
+                return new LaunchRefused(
+                    LaunchRefusalKind.InvalidReasoningLevel,
+                    ReasoningLevelValidator.EmptyLevelMessage(adapter.Metadata.CommandName));
+            }
+
+            // A level a harness cannot apply is dropped before any catalog
+            // read. Validating it could only warn or refuse on a value the
+            // launcher discards anyway, so the fetch would buy nothing.
+            bool validationNeeded = requestedLevel is not null
+                                    && HasReasoningLevelMechanism(adapter, request.Print);
+
+            if (requestedLevel is not null && !validationNeeded)
+            {
+                Console.Error.WriteLine(
+                    $"Warning: Reasoning level '{requestedLevel}' is not applied: " +
+                    $"{adapter.Metadata.Name} has no launch-time mechanism for it in " +
+                    "this mode. Launching without it.");
+            }
+
+            // Qualification and reasoning-level validation share this one
+            // read: a catalog needed for either is fetched once and the same
+            // snapshot serves both consumers below.
+            AICatalog? catalog = null;
+            if (qualificationNeeded || validationNeeded)
             {
                 CatalogCacheResult catalogResult = await _catalogCache
                     .GetCatalogAsync(ct).ConfigureAwait(false);
+                catalog = catalogResult.Catalog;
+
+                // ModelQualifier prints DegradedWarning itself when it runs on
+                // a null catalog. When validation is the only reader, nothing
+                // else reports a failed fetch, so print it here.
+                if (!qualificationNeeded
+                    && catalogResult.Catalog is null
+                    && catalogResult.DegradedWarning is not null)
+                {
+                    Console.Error.WriteLine($"Warning: {catalogResult.DegradedWarning}");
+                }
+            }
+
+            if (qualificationNeeded && resolvedModel is not null)
+            {
                 ModelQualification qualification = _modelQualifier
-                    .Qualify(resolvedModel, catalogResult.Catalog);
+                    .Qualify(resolvedModel, catalog);
 
                 switch (qualification)
                 {
@@ -310,6 +373,50 @@ public sealed class LaunchFlow
                         throw new InvalidOperationException(
                             $"unexpected qualification variant '{qualification.GetType().Name}'");
                 }
+            }
+
+            // Validation belongs after resolution and before any plan or
+            // spawn, in both launch modes. It reads the qualified model from
+            // the launch the adapter will plan from, and only resolved data:
+            // the catalog attribution and effort values came from the read
+            // above, with the latter parsed by the shared lookup. The mechanism
+            // gate already ran, so reaching here means the harness can apply
+            // the level.
+            string? validatedLevel = null;
+            if (validationNeeded)
+            {
+                string modelId = ModelOf(launch) ?? string.Empty;
+                ModelEffortValues effortValues = _reasoningOptionsLookup.Get(modelId, catalog);
+                (bool attributionDetermined, bool attributedToOpenAI, bool attributedToAnthropic) =
+                    ModelAttribution.Resolve(modelId, catalog);
+                ReasoningValidationInput validationInput = new(
+                    adapter.Metadata.CommandName,
+                    modelId,
+                    attributedToOpenAI,
+                    attributedToAnthropic,
+                    effortValues.Values,
+                    requestedLevel!,
+                    attributionDetermined);
+
+                ReasoningValidationOutcome validation = _reasoningValidator.Validate(validationInput);
+                switch (validation)
+                {
+                    case ReasoningValidationOutcome.Refused refused:
+                        return new LaunchRefused(LaunchRefusalKind.InvalidReasoningLevel, refused.Message);
+
+                    case ReasoningValidationOutcome.Warned warned:
+                        Console.Error.WriteLine($"Warning: {warned.Message}");
+                        break;
+
+                    case ReasoningValidationOutcome.Accepted:
+                        break;
+
+                    default:
+                        throw new InvalidOperationException(
+                            $"unexpected validation outcome '{validation.GetType().Name}'");
+                }
+
+                validatedLevel = requestedLevel;
             }
 
             // The launch-scoped secret: the provider case's stored reference
@@ -368,7 +475,8 @@ public sealed class LaunchFlow
                 }
             }
 
-            ResolvedLaunch payload = new(launch, apiKey, workingDirectory, _emissionPlanner);
+            ResolvedLaunch payload = new(
+                launch, apiKey, workingDirectory, _emissionPlanner, validatedLevel);
 
             LaunchPlan plan;
             try
@@ -388,6 +496,10 @@ public sealed class LaunchFlow
                 return new LaunchRefused(LaunchRefusalKind.ProviderBlockConflict, ex.Message);
             }
 
+            // The validated level went to the adapter on the ResolvedLaunch
+            // payload above. The plan carries no level of its own, and that
+            // value never goes on the launcher's environment or on a
+            // configuration action.
             if (adapter.Metadata.Kind == HarnessKind.Gui)
             {
                 // Configuration goes only on the surfaces the harness declares:
@@ -473,7 +585,21 @@ public sealed class LaunchFlow
                 && resolvedModel is not null
                 && launch is LaunchResolution.ProviderCase selected)
             {
-                PersistDefaultModel(settings, selected.Provider.Name, resolvedModel);
+                await PersistDefaultModel(selected.Provider.Name, resolvedModel, ct)
+                    .ConfigureAwait(true);
+            }
+
+            // --persist reasoning saves the level this invocation carried as a
+            // launcher-settings value. It shares the post-restore ordering (and
+            // the no-backup-marker rule) with the model save, but needs neither
+            // a provider entry nor a config file: a launch with no level writes
+            // nothing. The per-run-over-default-over-harness-default precedence
+            // is applied by the caller, not here.
+            if (request.Persist.Contains("reasoning", StringComparer.OrdinalIgnoreCase)
+                && request.ReasoningLevel is { Length: > 0 })
+            {
+                await PersistDefaultReasoningLevel(request.ReasoningLevel, ct)
+                    .ConfigureAwait(true);
             }
 
             return new LaunchCompleted(completed);
@@ -761,13 +887,7 @@ public sealed class LaunchFlow
     /// </remarks>
     private static string? ResolveModel(LaunchResolution launch, IHarnessAdapter adapter)
     {
-        string? resolvedModel = launch switch
-        {
-            LaunchResolution.ProviderCase providerCase => providerCase.Model,
-            LaunchResolution.AdHocCase adHoc => adHoc.Model,
-            _ => throw new InvalidOperationException(
-                $"unexpected launch resolution case '{launch.GetType().Name}'"),
-        };
+        string? resolvedModel = ModelOf(launch);
 
         if (adapter.Metadata.RequiresModel && resolvedModel is null)
         {
@@ -775,6 +895,40 @@ public sealed class LaunchFlow
         }
 
         return resolvedModel;
+    }
+
+    /// <summary>
+    /// The effective model of either resolved case: the one the adapter will
+    /// plan from, whether the launch is stored or ad-hoc. Validation reads
+    /// this after qualification so it sees the same reference the harness
+    /// receives.
+    /// </summary>
+    private static string? ModelOf(LaunchResolution launch) => launch switch
+    {
+        LaunchResolution.ProviderCase stored => stored.Model,
+        LaunchResolution.AdHocCase adHoc => adHoc.Model,
+        _ => throw new InvalidOperationException(
+            $"unexpected launch resolution case '{launch.GetType().Name}'"),
+    };
+
+    /// <summary>
+    /// The launch-time mechanisms are per harness and per mode: a GUI app has
+    /// none, and Kilo and OpenCode only accept a variant on their one-shot run
+    /// command. Every other CLI harness carries a standalone flag in both
+    /// modes. Shared with the wizard, which asks the same question for its
+    /// interactive (never print) launch so the two paths cannot drift.
+    /// </summary>
+    public static bool HasReasoningLevelMechanism(IHarnessAdapter adapter, bool print)
+    {
+        if (adapter.Metadata.Kind == HarnessKind.Gui)
+        {
+            return false;
+        }
+
+        string command = adapter.Metadata.CommandName;
+        bool runOnly = string.Equals(command, "kilo", StringComparison.OrdinalIgnoreCase)
+                       || string.Equals(command, "opencode", StringComparison.OrdinalIgnoreCase);
+        return !runOnly || print;
     }
 
     /// <summary>
@@ -832,14 +986,17 @@ public sealed class LaunchFlow
         }
     }
 
-    private void PersistDefaultModel(LauncherSettings settings, string providerName, string model)
+    private async Task PersistDefaultModel(string providerName, string model, CancellationToken ct)
     {
-        // Persist onto the stored entry by name only: per-launch field
-        // overrides (--endpoint/--protocol/--model layering) never go back
-        // into settings, and a --provider launch never re-points DefaultProvider.
-        // Only the provider case calls this - an ad-hoc launch has no stored
-        // entry to persist onto and never reaches this method.
-        int index = settings.Providers.FindIndex(b =>
+        // Reload instead of saving the launch-time snapshot. A harness session
+        // can outlast concurrent config or provider commands, and a stale write
+        // would undo them. Persist onto the stored entry by name only, so
+        // per-launch field overrides (--endpoint/--protocol/--model layering)
+        // never go back into settings and a --provider launch never re-points
+        // DefaultProvider. Only the provider case calls this. An ad-hoc launch
+        // has no stored entry to persist onto and never reaches this method.
+        LauncherSettings current = await _settingsStore.LoadAsync(ct).ConfigureAwait(true);
+        int index = current.Providers.FindIndex(b =>
             string.Equals(b.Name, providerName, StringComparison.OrdinalIgnoreCase));
 
         if (index < 0)
@@ -847,7 +1004,25 @@ public sealed class LaunchFlow
             return;
         }
 
-        settings.Providers[index] = settings.Providers[index] with { DefaultModel = model };
-        _settingsStore.Save(settings);
+        current.Providers[index] = current.Providers[index] with { DefaultModel = model };
+        _settingsStore.Save(current);
+    }
+
+    /// <summary>
+    /// Writes the launcher-wide reasoning default through the same typed-key
+    /// setter the config verb uses, so both write paths share one validation
+    /// and one on-disk shape. The method reloads settings before saving, which
+    /// keeps concurrent writes made during the harness run. Only this one field
+    /// changes. No backup marker is recorded, matching the other settings
+    /// write paths rather than the harness config actions the restore covers.
+    /// </summary>
+    private async Task PersistDefaultReasoningLevel(string level, CancellationToken ct)
+    {
+        LauncherSettings current = await _settingsStore.LoadAsync(ct).ConfigureAwait(true);
+        ConfigKeyResult written = ConfigKeyResolver.Set(current, "defaultReasoningLevel", level);
+        if (written.IsSuccess && written.Settings is not null)
+        {
+            _settingsStore.Save(written.Settings);
+        }
     }
 }

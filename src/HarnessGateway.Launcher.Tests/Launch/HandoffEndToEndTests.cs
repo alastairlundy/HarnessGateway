@@ -94,6 +94,7 @@ public class HandoffEndToEndTests
             new FakeTerminalProbe(),
             QualificationDeps.Cache(tempDir, catalog),
             QualificationDeps.Qualifier,
+            QualificationDeps.Lookup(tempDir, catalog), QualificationDeps.Validator,
             new ScriptedModelChoicePrompt(),
             new ApiKeyScrubList());
         return (flow, tempDir, dumpPath);

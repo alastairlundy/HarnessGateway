@@ -1,9 +1,14 @@
 using System.CommandLine;
 using HarnessGateway.Launcher.Commands;
+using HarnessGateway.Launcher.Core.Execution;
+using HarnessGateway.Launcher.Core.Launch;
 using HarnessGateway.Launcher.Core.Providers;
 using HarnessGateway.Launcher.Core.Settings;
+using HarnessGateway.Launcher.Input;
 using HarnessGateway.Launcher.Models;
 using HarnessGateway.Launcher.Tests.Fakes;
+using HarnessGateway.Launcher.Tests.Wizard;
+using HarnessGateway.Launcher.Wizard.Abstractions;
 
 namespace HarnessGateway.Launcher.Tests.Commands;
 
@@ -23,9 +28,20 @@ public class ConfigCommandTests
         return new SettingsStore(settingsDir, keyStore);
     }
 
-    private static int InvokeConfig(SettingsStore store, string args)
+    private static int InvokeConfig(
+        SettingsStore store,
+        string args,
+        FakeSecureKeyStore? keyStore = null,
+        IConsoleAbstraction? console = null,
+        ITerminalProbe? terminalProbe = null,
+        IConfirmationPrompt? confirmationPrompt = null)
     {
-        ConfigCommand cmd = new ConfigCommand(store);
+        IConsoleAbstraction effectiveConsole = console ?? new TestConsole();
+        ConfigCommand cmd = new ConfigCommand(
+            store,
+            keyStore ?? new FakeSecureKeyStore(),
+            confirmationPrompt ?? new ChoiceConfirmationPrompt(effectiveConsole),
+            terminalProbe ?? new FakeTerminalProbe());
         RootCommand rootCmd = new RootCommand { cmd };
         ParseResult result = rootCmd.Parse(args);
         int previous = ConsoleErrorCapture.Depth.Value;
@@ -52,10 +68,39 @@ public class ConfigCommandTests
     private static string Fingerprint(SettingsStore store) =>
         Convert.ToBase64String(File.ReadAllBytes(store.SettingsFilePath));
 
+    private static LauncherSettings SettingsWithProviders(string reasoning = "") => new()
+    {
+        Providers =
+        [
+            new Provider
+            {
+                Name = "work",
+                BaseUri = new Uri("https://api.work.example/v1"),
+                DefaultProtocol = ProtocolKind.OpenAiChat,
+                ApiKey = "hgkey:work",
+                DefaultModel = "gpt-4",
+            },
+            new Provider
+            {
+                Name = "other",
+                BaseUri = new Uri("https://api.other.example/v1"),
+                DefaultProtocol = ProtocolKind.Anthropic,
+                ApiKey = "hgkey:other",
+                DefaultModel = "claude-sonnet-5",
+            },
+        ],
+        DefaultProvider = "work",
+        DefaultReasoningLevel = reasoning,
+    };
+
     [Test]
     public async Task Config_verbs_define_no_short_aliases()
     {
-        ConfigCommand cmd = new ConfigCommand(CreateSettingsStore(CreateTempDir()));
+        ConfigCommand cmd = new ConfigCommand(
+            CreateSettingsStore(CreateTempDir()),
+            new FakeSecureKeyStore(),
+            new ChoiceConfirmationPrompt(new TestConsole()),
+            new FakeTerminalProbe());
 
         List<Command> subcommands = cmd.Subcommands.ToList();
         await Assert.That(subcommands).IsNotEmpty();
@@ -73,24 +118,49 @@ public class ConfigCommandTests
     }
 
     [Test]
-    public async Task Config_surface_is_show_get_set_path_only_with_no_backend_subcommand()
+    public async Task Config_surface_exposes_the_saved_default_verbs_with_no_backend_subcommand()
     {
-        ConfigCommand cmd = new ConfigCommand(CreateSettingsStore(CreateTempDir()));
+        ConfigCommand cmd = new ConfigCommand(
+            CreateSettingsStore(CreateTempDir()),
+            new FakeSecureKeyStore(),
+            new ChoiceConfirmationPrompt(new TestConsole()),
+            new FakeTerminalProbe());
 
         List<string> verbs = cmd.Subcommands.Select(c => c.Name).ToList();
 
         await Assert.That(verbs).Contains("show");
         await Assert.That(verbs).Contains("get");
         await Assert.That(verbs).Contains("set");
+        await Assert.That(verbs).Contains("clear");
+        await Assert.That(verbs).Contains("reset");
         await Assert.That(verbs).Contains("path");
         // The provider surface moved to the top level: config carries
         // no backend subcommand and no deprecated alias.
         await Assert.That(verbs).DoesNotContain("backend");
-        await Assert.That(verbs.Count).IsEqualTo(4);
+        await Assert.That(verbs.Count).IsEqualTo(6);
 
-        // The verb must carry help text, not sit in the help output bare.
-        Command pathVerb = cmd.Subcommands.Single(c => c.Name == "path");
-        await Assert.That(string.IsNullOrWhiteSpace(pathVerb.Description)).IsFalse();
+        // Every verb must carry help text, not sit in the help output bare.
+        foreach (Command verb in cmd.Subcommands)
+        {
+            await Assert.That(string.IsNullOrWhiteSpace(verb.Description)).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task Yes_option_belongs_to_reset_only()
+    {
+        ConfigCommand cmd = new ConfigCommand(
+            CreateSettingsStore(CreateTempDir()),
+            new FakeSecureKeyStore(),
+            new ChoiceConfirmationPrompt(new TestConsole()),
+            new FakeTerminalProbe());
+
+        await Assert.That(cmd.Options).IsEmpty();
+        foreach (Command verb in cmd.Subcommands)
+        {
+            bool hasYes = verb.Options.Any(option => option.Name == "--yes");
+            await Assert.That(hasYes).IsEqualTo(verb.Name == "reset");
+        }
     }
 
     [Test]
@@ -1187,6 +1257,357 @@ public class ConfigCommandTests
             await Assert.That(fileBytes.Contains(expectedStamp)).IsTrue();
             await Assert.That(fileBytes.Contains("hgkey:default")).IsTrue();
             await Assert.That(fileBytes.Contains("sk-legacy-plaintext")).IsFalse();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task DefaultReasoningLevel_set_then_get_round_trips_through_the_cli()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            store.Save(SettingsWithProviders());
+
+            (int setExit, _) = await ConsoleOutputCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(store, "config set defaultReasoningLevel high")));
+            (int getExit, string getOutput) = await ConsoleOutputCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(store, "config get defaultReasoningLevel")));
+
+            await Assert.That(setExit).IsEqualTo(0);
+            await Assert.That(getExit).IsEqualTo(0);
+            await Assert.That(getOutput).Contains("high");
+            await Assert.That((await store.LoadAsync()).DefaultReasoningLevel).IsEqualTo("high");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Clear_defaultReasoningLevel_removes_only_the_reasoning_default()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            store.Save(SettingsWithProviders("high"));
+
+            (int exitCode, string output) = await ConsoleOutputCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(store, "config clear defaultReasoningLevel")));
+
+            await Assert.That(exitCode).IsEqualTo(0);
+            await Assert.That(output).Contains("Default reasoning level cleared.");
+            LauncherSettings saved = await store.LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo(string.Empty);
+            await Assert.That(saved.DefaultProvider).IsEqualTo("work");
+            await Assert.That(saved.Providers[0].DefaultModel).IsEqualTo("gpt-4");
+            await Assert.That(saved.Providers[0].ApiKey).IsEqualTo("hgkey:work");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Clear_defaultModel_with_a_provider_clears_only_that_provider()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            store.Save(SettingsWithProviders("high"));
+
+            int exitCode = InvokeConfig(store, "config clear defaultModel WORK");
+
+            await Assert.That(exitCode).IsEqualTo(0);
+            LauncherSettings saved = await store.LoadAsync();
+            await Assert.That(saved.Providers[0].DefaultModel).IsNull();
+            await Assert.That(saved.Providers[1].DefaultModel).IsEqualTo("claude-sonnet-5");
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("high");
+            await Assert.That(saved.DefaultProvider).IsEqualTo("work");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Clear_defaultModel_without_a_provider_clears_every_provider()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            store.Save(SettingsWithProviders());
+
+            (int exitCode, string output) = await ConsoleOutputCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(store, "config clear defaultModel")));
+
+            await Assert.That(exitCode).IsEqualTo(0);
+            await Assert.That(output).Contains("all providers");
+            LauncherSettings saved = await store.LoadAsync();
+            await Assert.That(saved.Providers.All(provider => provider.DefaultModel is null)).IsTrue();
+            await Assert.That(saved.Providers[0].ApiKey).IsEqualTo("hgkey:work");
+            await Assert.That(saved.DefaultProvider).IsEqualTo("work");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Clear_defaultModel_with_an_unknown_provider_leaves_the_file_untouched()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            store.Save(SettingsWithProviders());
+            string before = Fingerprint(store);
+
+            (int exitCode, string errorOutput) = await ConsoleErrorCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(store, "config clear defaultModel nope")));
+
+            await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.UnknownProviderName);
+            await Assert.That(errorOutput).Contains("unknown provider name 'nope'");
+            await Assert.That(Fingerprint(store)).IsEqualTo(before);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Reset_interactive_no_leaves_settings_and_credentials_untouched()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            FakeSecureKeyStore keyStore = new();
+            keyStore.Seed("hgkey:work", "secret-work");
+            keyStore.Seed("hgkey:other", "secret-other");
+            store.Save(SettingsWithProviders("high"));
+            string before = Fingerprint(store);
+            TestConsole console = new();
+            console.EnqueueChoice("No");
+
+            (int exitCode, string output) = await ConsoleOutputCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(
+                    store, "config reset", keyStore, console, new FakeTerminalProbe())));
+
+            await Assert.That(exitCode).IsEqualTo(0);
+            await Assert.That(console.ChoiceCount).IsEqualTo(1);
+            await Assert.That(console.Prompts[0].Choices.Select(choice => choice.Name)).IsEquivalentTo(["Yes", "No"]);
+            await Assert.That(output).Contains("Reset cancelled");
+            await Assert.That(Fingerprint(store)).IsEqualTo(before);
+            await Assert.That(keyStore.Contains("hgkey:work")).IsTrue();
+            await Assert.That(keyStore.Contains("hgkey:other")).IsTrue();
+            await Assert.That(keyStore.DeleteCallCount).IsEqualTo(0);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Reset_non_interactive_without_yes_refuses_and_names_the_bypass()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            FakeSecureKeyStore keyStore = new();
+            keyStore.Seed("hgkey:work", "secret-work");
+            store.Save(SettingsWithProviders("high"));
+            string before = Fingerprint(store);
+            TestConsole console = new();
+
+            (int exitCode, string errorOutput) = await ConsoleErrorCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(
+                    store, "config reset", keyStore, console, new FakeTerminalProbe(false))));
+
+            await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.UsageError);
+            await Assert.That(errorOutput).Contains("config reset --yes");
+            await Assert.That(console.ChoiceCount).IsEqualTo(0);
+            await Assert.That(Fingerprint(store)).IsEqualTo(before);
+            await Assert.That(keyStore.Contains("hgkey:work")).IsTrue();
+            await Assert.That(keyStore.DeleteCallCount).IsEqualTo(0);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Reset_with_yes_wipes_every_default_and_deletes_every_stored_key()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            FakeSecureKeyStore keyStore = new();
+            keyStore.Seed("hgkey:work", "secret-work");
+            keyStore.Seed("hgkey:other", "secret-other");
+            store.Save(SettingsWithProviders("high"));
+            TestConsole console = new();
+
+            (int exitCode, string output) = await ConsoleOutputCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(
+                    store, "config reset --yes", keyStore, console, new FakeTerminalProbe(false))));
+
+            await Assert.That(exitCode).IsEqualTo(0);
+            await Assert.That(output).Contains("Saved configuration reset.");
+            await Assert.That(console.ChoiceCount).IsEqualTo(0);
+            LauncherSettings saved = await store.LoadAsync();
+            await Assert.That(saved.Providers).IsEmpty();
+            await Assert.That(saved.DefaultProvider).IsEqualTo(string.Empty);
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo(string.Empty);
+            await Assert.That(keyStore.Contains("hgkey:work")).IsFalse();
+            await Assert.That(keyStore.Contains("hgkey:other")).IsFalse();
+            await Assert.That(keyStore.DeleteCallCount).IsEqualTo(2);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Reset_interactive_yes_wipes_after_the_selection()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            FakeSecureKeyStore keyStore = new();
+            keyStore.Seed("hgkey:work", "secret-work");
+            keyStore.Seed("hgkey:other", "secret-other");
+            store.Save(SettingsWithProviders("high"));
+            TestConsole console = new();
+            console.EnqueueChoice("Yes");
+
+            int exitCode = InvokeConfig(
+                store, "config reset", keyStore, console, new FakeTerminalProbe());
+
+            await Assert.That(exitCode).IsEqualTo(0);
+            await Assert.That(console.ChoiceCount).IsEqualTo(1);
+            LauncherSettings saved = await store.LoadAsync();
+            await Assert.That(saved.Providers).IsEmpty();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo(string.Empty);
+            await Assert.That(keyStore.DeleteCallCount).IsEqualTo(2);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Reset_reports_a_settings_save_failure_without_claiming_a_reset()
+    {
+        string tempDir = CreateTempDir();
+        SettingsStore store = CreateSettingsStore(tempDir);
+        string settingsPath = store.SettingsFilePath;
+        try
+        {
+            FakeSecureKeyStore keyStore = new();
+            keyStore.Seed("hgkey:work", "secret-work");
+            store.Save(SettingsWithProviders());
+            // A read-only file lets the load and key deletions through and
+            // makes the final write throw UnauthorizedAccessException.
+            File.SetAttributes(settingsPath, FileAttributes.ReadOnly);
+
+            ((int exitCode, string output), string errorOutput) =
+                await ConsoleErrorCapture.RunAsync(
+                    () => ConsoleOutputCapture.RunAsync(() =>
+                        Task.FromResult(InvokeConfig(
+                            store, "config reset --yes", keyStore, null, new FakeTerminalProbe()))));
+
+            await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.ConfigRestoreFailure);
+            await Assert.That(errorOutput).Contains("Settings save failed");
+            await Assert.That(errorOutput).Contains("may still reference credentials that were deleted");
+            await Assert.That(output).DoesNotContain("Saved configuration reset.");
+            LauncherSettings saved = await store.LoadAsync();
+            await Assert.That(saved.Providers).IsNotEmpty();
+            await Assert.That(keyStore.Contains("hgkey:work")).IsFalse();
+        }
+        finally
+        {
+            if (File.Exists(settingsPath))
+            {
+                File.SetAttributes(settingsPath, FileAttributes.Normal);
+            }
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Reset_prints_credential_failures_even_when_the_save_also_fails()
+    {
+        string tempDir = CreateTempDir();
+        SettingsStore store = CreateSettingsStore(tempDir);
+        string settingsPath = store.SettingsFilePath;
+        try
+        {
+            FakeSecureKeyStore keyStore = new() { FailDelete = true };
+            keyStore.Seed("hgkey:work", "secret-work");
+            store.Save(SettingsWithProviders());
+            File.SetAttributes(settingsPath, FileAttributes.ReadOnly);
+
+            (int exitCode, string errorOutput) = await ConsoleErrorCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(
+                    store, "config reset --yes", keyStore, null, new FakeTerminalProbe())));
+
+            await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.ConfigRestoreFailure);
+            await Assert.That(errorOutput).Contains("Settings save failed");
+            await Assert.That(errorOutput).Contains("reference 'hgkey:work'");
+            await Assert.That(errorOutput).Contains("reference 'hgkey:other'");
+        }
+        finally
+        {
+            if (File.Exists(settingsPath))
+            {
+                File.SetAttributes(settingsPath, FileAttributes.Normal);
+            }
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Reset_reports_a_credential_deletion_failure_but_still_wipes()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            SettingsStore store = CreateSettingsStore(tempDir);
+            FakeSecureKeyStore keyStore = new() { FailDelete = true };
+            keyStore.Seed("hgkey:work", "secret-work");
+            store.Save(SettingsWithProviders());
+
+            (int exitCode, string errorOutput) = await ConsoleErrorCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(
+                    store, "config reset --yes", keyStore, null, new FakeTerminalProbe())));
+
+            await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.ConfigRestoreFailure);
+            await Assert.That(string.IsNullOrWhiteSpace(errorOutput)).IsFalse();
+            await Assert.That(errorOutput).Contains("reference 'hgkey:work'");
+            await Assert.That(errorOutput).Contains("reference 'hgkey:other'");
+            LauncherSettings saved = await store.LoadAsync();
+            await Assert.That(saved.Providers).IsEmpty();
+            await Assert.That(saved.DefaultProvider).IsEqualTo(string.Empty);
         }
         finally
         {

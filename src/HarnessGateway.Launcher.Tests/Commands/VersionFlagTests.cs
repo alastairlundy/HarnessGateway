@@ -48,6 +48,7 @@ public class VersionFlagTests
 new FakeTerminalProbe(),
                 QualificationDeps.Cache(tempDir),
                 QualificationDeps.Qualifier,
+                QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
                 new ScriptedModelChoicePrompt(), new ApiKeyScrubList()));
         bool wizardCalled = false;
         RootCommand root = RootCommandFactory.Create(

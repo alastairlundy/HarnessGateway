@@ -1780,6 +1780,7 @@ public class ProviderCommandsTests
 new FakeTerminalProbe(),
                 QualificationDeps.Cache(tempDir),
                 QualificationDeps.Qualifier,
+                QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
                 new ScriptedModelChoicePrompt(), new ApiKeyScrubList()));
         RootCommand root = RootCommandFactory.Create(
             orchestrator,

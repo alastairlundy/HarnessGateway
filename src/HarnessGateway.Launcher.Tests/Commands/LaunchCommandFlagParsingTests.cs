@@ -82,6 +82,66 @@ public class LaunchCommandFlagParsingTests
     }
 
     [Test]
+    public async Task Parse_reasoning_option()
+    {
+        LaunchCommand command = new LaunchCommand();
+        ParseResult result = command.Parse("launch opencode --reasoning high");
+
+        await Assert.That(result.Errors).IsEmpty();
+        await Assert.That(result.GetValue(LaunchCommand.ReasoningOption)).IsEqualTo("high");
+    }
+
+    [Test]
+    public async Task Parse_reasoning_short_alias()
+    {
+        LaunchCommand command = new LaunchCommand();
+        ParseResult result = command.Parse("launch opencode -r medium");
+
+        await Assert.That(result.Errors).IsEmpty();
+        await Assert.That(result.GetValue(LaunchCommand.ReasoningOption)).IsEqualTo("medium");
+    }
+
+    [Test]
+    public async Task Parse_reasoning_short_alias_is_equivalent_to_long_form()
+    {
+        LaunchCommand command = new LaunchCommand();
+        ParseResult shortForm = command.Parse("launch opencode -r low");
+        ParseResult longForm = command.Parse("launch opencode --reasoning low");
+
+        await Assert.That(shortForm.Errors).IsEmpty();
+        await Assert.That(longForm.Errors).IsEmpty();
+        await Assert.That(shortForm.GetValue(LaunchCommand.ReasoningOption))
+            .IsEqualTo(longForm.GetValue(LaunchCommand.ReasoningOption));
+    }
+
+    [Test]
+    public async Task Reasoning_option_has_r_as_its_only_alias()
+    {
+        await Assert.That(LaunchCommand.ReasoningOption.Name).IsEqualTo("--reasoning");
+        await Assert.That(LaunchCommand.ReasoningOption.Aliases.Count).IsEqualTo(1);
+        await Assert.That(LaunchCommand.ReasoningOption.Aliases).Contains("-r");
+    }
+
+    [Test]
+    public async Task Reasoning_option_help_text_names_the_reasoning_level()
+    {
+        await Assert.That(LaunchCommand.ReasoningOption.Description)
+            .Contains("reasoning level", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Test]
+    public async Task Parse_reasoning_without_agent_fails()
+    {
+        // The wizard fallback must not swallow this option: it never builds a
+        // request that could carry a reasoning level.
+        LaunchCommand command = new LaunchCommand();
+        ParseResult result = command.Parse("launch --reasoning high");
+
+        await Assert.That(result.Errors).IsNotEmpty();
+        await Assert.That(result.Errors[0].Message).Contains("A harness identifier is required");
+    }
+
+    [Test]
     public async Task Parse_model_short_alias_via_root_command()
     {
         RootCommand root = new RootCommand { new LaunchCommand() };
@@ -113,6 +173,34 @@ public class LaunchCommandFlagParsingTests
         await Assert.That(LaunchCommand.NonInteractiveOption.Aliases).IsEmpty();
         await Assert.That(LaunchCommand.CleanEnvOption.Aliases).IsEmpty();
     }
+
+    [Test]
+    public async Task Only_model_print_and_reasoning_options_have_short_spellings()
+    {
+        // The short-flag surface is fixed: -m, -p and -r, and nothing else.
+        LaunchCommand command = new LaunchCommand();
+        List<string> shortSpellings = [];
+        foreach (Option option in command.Options)
+        {
+            if (IsShortSpelling(option.Name))
+            {
+                shortSpellings.Add(option.Name);
+            }
+
+            foreach (string alias in option.Aliases)
+            {
+                if (IsShortSpelling(alias))
+                {
+                    shortSpellings.Add(alias);
+                }
+            }
+        }
+
+        await Assert.That(shortSpellings).IsEquivalentTo(["-m", "-p", "-r"]);
+    }
+
+    private static bool IsShortSpelling(string spelling) =>
+        spelling.Length == 2 && spelling[0] == '-' && spelling[1] != '-';
 
     [Test]
     public async Task Parse_clean_env_is_a_bare_long_form_flag_that_defaults_off()

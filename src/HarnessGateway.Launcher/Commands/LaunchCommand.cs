@@ -40,9 +40,17 @@ public sealed class LaunchCommand : Command
         Description = "Override the model to use for this launch",
     };
 
+    public static readonly Option<string?> ReasoningOption = new("--reasoning", "-r")
+    {
+        // One input, two spellings: the per-run reasoning level is carried on
+        // the launch request, and its validity is the flow's decision - an
+        // explicitly empty value parses here and is refused downstream.
+        Description = "Override the reasoning level to use for this launch",
+    };
+
     public static readonly Option<string[]> PersistOption = new("--persist")
     {
-        Description = "Persist settings after launch: 'config' to suppress restore, 'model' to save default model",
+        Description = "Persist settings after launch: 'config' to suppress restore, 'model' to save default model, 'reasoning' to save default reasoning level",
         AllowMultipleArgumentsPerToken = true,
     };
 
@@ -104,6 +112,7 @@ public sealed class LaunchCommand : Command
         Add(EndpointOption);
         Add(ProtocolOption);
         Add(ModelOption);
+        Add(ReasoningOption);
         Add(PersistOption);
         Add(ConfirmRunningOption);
         Add(PrintOption);
@@ -138,9 +147,9 @@ public sealed class LaunchCommand : Command
                     foreach (string part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
                     {
                         string trimmed = part.Trim();
-                        if (trimmed is not ("config" or "model"))
+                        if (trimmed is not ("config" or "model" or "reasoning"))
                         {
-                            result.AddError($"Invalid persist value '{trimmed}'. Must be one of: config, model");
+                            result.AddError($"Invalid persist value '{trimmed}'. Must be one of: config, model, reasoning");
                         }
                     }
                 }
@@ -153,6 +162,7 @@ public sealed class LaunchCommand : Command
                                                              result.GetValue(EndpointOption) is not null
                                                              || result.GetValue(ProtocolOption) is not null
                                                              || result.GetValue(ModelOption) is not null
+                                                             || result.GetValue(ReasoningOption) is not null
                                                              || result.GetValue(PersistOption) is { Length: > 0 }
                                                              || result.GetValue(ConfirmRunningOption)
                                                              || result.GetResult(PrintOption) is not null
@@ -194,6 +204,7 @@ public sealed class LaunchCommand : Command
             string? endpoint = result.GetValue(EndpointOption);
             string? protocol = result.GetValue(ProtocolOption);
             string? model = result.GetValue(ModelOption);
+            string? reasoningLevel = result.GetValue(ReasoningOption);
             bool confirmRunning = result.GetValue(ConfirmRunningOption);
             bool nonInteractive = result.GetValue(NonInteractiveOption);
             bool cleanEnv = result.GetValue(CleanEnvOption);
@@ -233,6 +244,7 @@ public sealed class LaunchCommand : Command
                 printPrompt,
                 nonInteractive,
                 cleanEnv,
+                reasoningLevel,
                 cancellationToken).ConfigureAwait(true);
         });
     }
@@ -272,7 +284,7 @@ public sealed class LaunchCommand : Command
             foreach (string part in value.Split(',', StringSplitOptions.RemoveEmptyEntries))
             {
                 string trimmed = part.Trim();
-                if (trimmed is "config" or "model")
+                if (trimmed is "config" or "model" or "reasoning")
                 {
                     result.Add(trimmed);
                 }

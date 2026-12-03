@@ -31,6 +31,14 @@ public sealed partial class CatalogCache
     private const int FreshnessWindowHours = 1;
 
     /// <summary>
+    /// The bound on one catalog fetch. A launch waits at most this long for
+    /// models.dev before the cache degrades to a null catalog plus
+    /// <see cref="DegradedWarning"/>. Callers cannot make the fetch wait longer.
+    /// </summary>
+    private const int FetchTimeoutSeconds = 10;
+    public static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(FetchTimeoutSeconds);
+
+    /// <summary>
     /// The warning the caller prints when this launch runs without a
     /// catalog: it names the degraded disambiguation so a bare model
     /// name passing through unqualified never reads as a silent success.
@@ -46,6 +54,7 @@ public sealed partial class CatalogCache
     private readonly ICatalogRepository _repository;
     private readonly TimeProvider _clock;
     private readonly string _cacheFilePath;
+    private readonly TimeSpan _fetchTimeout;
 
     // The one-fetch-per-launch rule: the first call that needs the
     // network spends it, and every later call in this process lives
@@ -56,11 +65,13 @@ public sealed partial class CatalogCache
     public CatalogCache(
         ICatalogRepository repository,
         TimeProvider clock,
-        string? cacheFilePath = null)
+        string? cacheFilePath = null,
+        TimeSpan? fetchTimeout = null)
     {
         _repository = repository;
         _clock = clock;
         _cacheFilePath = cacheFilePath ?? DefaultCacheFilePath;
+        _fetchTimeout = fetchTimeout ?? FetchTimeout;
     }
 
     /// <summary>
@@ -111,8 +122,10 @@ public sealed partial class CatalogCache
     /// it stands, a stale one triggers at most one fetch, and a fetch
     /// that fails - like a cache that has never been written - comes back
     /// as a null catalog with <see cref="DegradedWarning"/> for the
-    /// caller to print. Only a caller-initiated cancellation escapes as
-    /// an exception; every network and parsing fault degrades.
+    /// caller to print. The fetch is bounded by <see cref="FetchTimeout"/>,
+    /// so a slow or unreachable host cannot hold a launch indefinitely.
+    /// Only a caller-initiated cancellation escapes as an exception;
+    /// every timeout, network fault, and parsing fault degrades.
     /// </summary>
     public async Task<CatalogCacheResult> GetCatalogAsync(CancellationToken cancellationToken = default)
     {
@@ -138,9 +151,20 @@ public sealed partial class CatalogCache
 
         _fetchAttempted = true;
 
+        using CancellationTokenSource fetchCts =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        fetchCts.CancelAfter(_fetchTimeout);
+
         try
         {
-            AICatalog catalog = await _repository.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+            // The linked token bounds the repository's own request. WaitAsync
+            // is the hard backstop for a repository that ignores its token, so
+            // one fetch never holds a launch longer than _fetchTimeout.
+            AICatalog catalog = await _repository
+                .GetCatalogAsync(fetchCts.Token)
+                .WaitAsync(_fetchTimeout, cancellationToken)
+                .ConfigureAwait(false);
+
             await SaveAsync(catalog, cancellationToken).ConfigureAwait(false);
             _fetchedThisLaunch = catalog;
             return new CatalogCacheResult(catalog, DegradedWarning: null);
@@ -153,9 +177,10 @@ public sealed partial class CatalogCache
         }
         catch (Exception)
         {
-            // Unreachable host, HTTP error, or a payload the reader
+            // Timeout, unreachable host, HTTP error, or a payload the reader
             // rejects: degrade, keep any stale snapshot, warn. The file
             // was never touched, so the cache is exactly as it was.
+            fetchCts.Cancel();
             return new CatalogCacheResult(null, DegradedWarning);
         }
     }

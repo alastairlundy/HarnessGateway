@@ -92,6 +92,7 @@ public class LaunchFlowQualificationTests
             terminalProbe ?? new FakeTerminalProbe(),
             QualificationDeps.Cache(tempDir, catalog),
             QualificationDeps.Qualifier,
+            QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
             picker,
             new ApiKeyScrubList());
         return (flow, tempDir, adapter);

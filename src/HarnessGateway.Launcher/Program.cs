@@ -11,6 +11,7 @@ using HarnessGateway.Launcher.Core.Adapters;
 using HarnessGateway.Launcher.Core.Providers.Models;
 using HarnessGateway.Launcher.Core.Configuration;
 using HarnessGateway.Launcher.Core.Execution;
+using HarnessGateway.Launcher.Input;
 using HarnessGateway.Launcher.Wizard;
 using HarnessGateway.Launcher.Wizard.Abstractions;
 using HarnessGateway.Launcher.Wizard.Models;
@@ -95,6 +96,16 @@ services.AddSingleton(serviceProvider => new CatalogCache(
     serviceProvider.GetRequiredService<ICatalogRepository>(),
     TimeProvider.System));
 services.AddSingleton<ModelQualifier>();
+
+// The shared effort-values query sits beside the catalog services: both
+// the wizard's level prompt and the launch-side validator read the same
+// cached snapshot through this one instance.
+services.AddSingleton(serviceProvider => new ReasoningOptionsLookup(
+    serviceProvider.GetRequiredService<CatalogCache>()));
+// The reasoning-level rules live in their own validator so launch refusals
+// and warnings are decided in one place; the flow hands it resolved data
+// only, so this registration is the sole wiring it needs.
+services.AddSingleton<ReasoningLevelValidator>();
 // The Core-side picker seam is implemented by the exe's console host so the
 // flow never depends on the wizard abstraction directly; the host resolves
 // IConsoleAbstraction lazily, which is registered below with the wizard.
@@ -117,6 +128,8 @@ services.AddSingleton(serviceProvider => new LaunchFlow(
     serviceProvider.GetRequiredService<ITerminalProbe>(),
     serviceProvider.GetRequiredService<CatalogCache>(),
     serviceProvider.GetRequiredService<ModelQualifier>(),
+    serviceProvider.GetRequiredService<ReasoningOptionsLookup>(),
+    serviceProvider.GetRequiredService<ReasoningLevelValidator>(),
     serviceProvider.GetRequiredService<IModelChoicePrompt>(),
     serviceProvider.GetRequiredService<IApiKeyScrubList>()));
 services.AddSingleton(serviceProvider =>
@@ -126,13 +139,18 @@ services.AddSingleton(serviceProvider =>
 // abstraction, the model-catalog client behind the ModelStep lookup, and
 // the pipeline itself.
 services.AddSingleton<IConsoleAbstraction>(_ => new SpectreConsoleAbstraction());
+// The config-reset Yes/No selection reuses the existing confirmation seam but
+// renders through the wizard's chosen-list presenter, not a typed y/n line.
+services.AddSingleton(serviceProvider =>
+    new ChoiceConfirmationPrompt(serviceProvider.GetRequiredService<IConsoleAbstraction>()));
 services.AddSingleton(_ => new ModelCatalogClient(new HttpClient()));
 services.AddSingleton(serviceProvider => new WizardPipeline(
     serviceProvider.GetRequiredService<IConsoleAbstraction>(),
     serviceProvider.GetRequiredService<IReadOnlyList<IHarnessAdapter>>(),
     serviceProvider.GetRequiredService<SettingsStore>(),
     serviceProvider.GetRequiredService<ISecureKeyStore>(),
-    serviceProvider.GetRequiredService<ModelCatalogClient>()));
+    serviceProvider.GetRequiredService<ModelCatalogClient>(),
+    serviceProvider.GetRequiredService<ReasoningOptionsLookup>()));
 
 using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -209,7 +227,9 @@ RootCommand rootCommand = RootCommandFactory.Create(
     RunWizardAsync,
     adapters,
     settingsStore,
-    keyStore);
+    keyStore,
+    provider.GetRequiredService<ChoiceConfirmationPrompt>(),
+    provider.GetRequiredService<ITerminalProbe>());
 
 return await rootCommand.Parse(args).InvokeAsync().ConfigureAwait(true);
 
@@ -262,7 +282,8 @@ async Task<int> RunWizardAsync(CancellationToken cancellationToken)
         LaunchCommand.ProtocolName(wizardResult.Protocol),
         wizardResult.Model,
         [],
-        SessionKey: wizardResult.ApiKey);
+        SessionKey: wizardResult.ApiKey,
+        ReasoningLevel: wizardResult.ReasoningLevel);
 
     LaunchOutcome outcome = await flow.ExecuteAsync(request, cancellationToken)
         .ConfigureAwait(true);

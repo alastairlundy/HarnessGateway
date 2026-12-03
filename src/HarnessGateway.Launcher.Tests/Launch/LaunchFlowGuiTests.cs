@@ -121,6 +121,7 @@ public class LaunchFlowGuiTests
 new FakeTerminalProbe(),
             QualificationDeps.Cache(tempDir),
             QualificationDeps.Qualifier,
+            QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
             new ScriptedModelChoicePrompt(), new ApiKeyScrubList());
         return (flow, tempDir, backupsDir);
     }

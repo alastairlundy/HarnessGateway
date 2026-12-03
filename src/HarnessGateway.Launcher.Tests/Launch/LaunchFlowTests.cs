@@ -70,6 +70,7 @@ public class LaunchFlowTests
 terminalProbe ?? new FakeTerminalProbe(),
             QualificationDeps.Cache(tempDir),
             QualificationDeps.Qualifier,
+            QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
             new ScriptedModelChoicePrompt(), new ApiKeyScrubList());
         return (flow, tempDir, settingsDir, backupsDir);
     }
@@ -103,6 +104,7 @@ terminalProbe ?? new FakeTerminalProbe(),
 new FakeTerminalProbe(),
             QualificationDeps.Cache(tempDir),
             QualificationDeps.Qualifier,
+            QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
             new ScriptedModelChoicePrompt(), new ApiKeyScrubList());
         return (flow, tempDir, configFile, settingsDir);
     }
@@ -161,6 +163,7 @@ new FakeTerminalProbe(),
 new FakeTerminalProbe(),
             QualificationDeps.Cache(tempDir),
             QualificationDeps.Qualifier,
+            QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
             new ScriptedModelChoicePrompt(), new ApiKeyScrubList());
         return (flow, tempDir, configPath, backupsDir);
     }
@@ -214,6 +217,7 @@ new FakeTerminalProbe(),
 terminalProbe ?? new FakeTerminalProbe(),
             QualificationDeps.Cache(tempDir),
             QualificationDeps.Qualifier,
+            QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
             new ScriptedModelChoicePrompt(), new ApiKeyScrubList());
         return (flow, tempDir, backupsDir);
     }
@@ -316,6 +320,7 @@ terminalProbe ?? new FakeTerminalProbe(),
 new FakeTerminalProbe(),
             QualificationDeps.Cache(tempDir),
             QualificationDeps.Qualifier,
+            QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
             new ScriptedModelChoicePrompt(), new ApiKeyScrubList());
             LaunchOutcome outcome = await flow.ExecuteAsync(
                 new LaunchRequest("ConfigWriter", null, null, null, null, [], null));
@@ -539,6 +544,157 @@ new FakeTerminalProbe(),
             await Assert.That(settingsBytes.Contains("sk-session")).IsFalse();
 
             LauncherSettings saved = (await new SettingsStore(settingsDir).LoadAsync());
+            await Assert.That(saved.Providers[0].DefaultModel).IsEqualTo("gpt-5");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task ExecuteAsync_persist_reasoning_saves_the_level_the_invocation_used()
+    {
+        (LaunchFlow flow, string tempDir, string settingsDir, string backupsDir) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"));
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, null, ["reasoning"], null,
+                    ReasoningLevel: "high"));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("high");
+            // This is a launcher-settings write: no BackupService marker and no
+            // self-heal involvement, unlike a harness config file write.
+            await Assert.That(Directory.GetFiles(backupsDir, "*.json")).IsEmpty();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task ExecuteAsync_persist_reasoning_without_a_level_writes_nothing()
+    {
+        (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"));
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, null, ["reasoning"], null));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo(string.Empty);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task ExecuteAsync_persist_reasoning_preserves_settings_written_during_the_run()
+    {
+        SettingsStore? concurrentStore = null;
+        (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"),
+            runner: new CallbackLaunchRunner(async _ =>
+            {
+                // A second writer changes settings while the harness runs.
+                LauncherSettings during = await concurrentStore!.LoadAsync();
+                during = during with { DefaultReasoningLevel = "low" };
+                during.Providers.Add(new Provider
+                {
+                    Name = "added-during-run",
+                    BaseUri = new Uri("https://api.added.example/v1"),
+                    DefaultProtocol = ProtocolKind.OpenAiChat,
+                });
+                concurrentStore.Save(during);
+                return 0;
+            }));
+        concurrentStore = new SettingsStore(settingsDir);
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, null,
+                    ["reasoning"], null, ReasoningLevel: "high"));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("high");
+            await Assert.That(saved.Providers.Select(b => b.Name)).Contains("added-during-run");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task ExecuteAsync_persist_model_preserves_settings_written_during_the_run()
+    {
+        SettingsStore? concurrentStore = null;
+        (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"),
+            runner: new CallbackLaunchRunner(async _ =>
+            {
+                LauncherSettings during = await concurrentStore!.LoadAsync();
+                during = during with { DefaultReasoningLevel = "low" };
+                during.Providers.Add(new Provider
+                {
+                    Name = "added-during-run",
+                    BaseUri = new Uri("https://api.added.example/v1"),
+                    DefaultProtocol = ProtocolKind.OpenAiChat,
+                });
+                concurrentStore.Save(during);
+                return 0;
+            }));
+        concurrentStore = new SettingsStore(settingsDir);
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, "gpt-5", ["model"], null));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.Providers[0].DefaultModel).IsEqualTo("gpt-5");
+            await Assert.That(saved.Providers.Select(b => b.Name)).Contains("added-during-run");
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("low");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task ExecuteAsync_persist_reasoning_coexists_with_config_and_model()
+    {
+        (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"));
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, "gpt-5",
+                    ["config", "model", "reasoning"], null, ReasoningLevel: "medium"));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("medium");
             await Assert.That(saved.Providers[0].DefaultModel).IsEqualTo("gpt-5");
         }
         finally
@@ -1889,6 +2045,7 @@ new FakeTerminalProbe(),
 new FakeTerminalProbe(),
                 QualificationDeps.Cache(tempDir),
                 QualificationDeps.Qualifier,
+                QualificationDeps.Lookup(tempDir), QualificationDeps.Validator,
                 new ScriptedModelChoicePrompt(), new ApiKeyScrubList());
             LaunchOutcome outcome = await flow.ExecuteAsync(
                 new LaunchRequest("ConfigWriter", null, null, null, null, [], null));
@@ -2074,7 +2231,7 @@ new FakeTerminalProbe(),
             ",",
             properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         await Assert.That(declaredNames).IsEqualTo(
-            "CleanEnv,ConfirmRunning,Endpoint,Harness,Model,NonInteractive,Persist,Print,PrintPrompt,Protocol,ProviderName,SessionKey");
+            "CleanEnv,ConfirmRunning,Endpoint,Harness,Model,NonInteractive,Persist,Print,PrintPrompt,Protocol,ProviderName,ReasoningLevel,SessionKey");
 
         await Assert.That(
             properties.Any(p => typeof(Provider).IsAssignableFrom(p.PropertyType))).IsFalse();

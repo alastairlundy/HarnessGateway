@@ -120,13 +120,30 @@ public sealed class CodexAdapter : IHarnessAdapter, INonInteractiveLaunchAdapter
             // goes into ArgumentList so it stays one argv element. When
             // ArgumentList is non-empty the process library ignores the
             // Arguments string - which `exec` wants. An empty list (the
-            // interactive launch) is the property's default.
-            ArgumentList = printPrompt is null ? [] : ["exec", "--skip-git-repo-check", printPrompt],
+            // interactive launch with no level) is the property's default.
+            ArgumentList = BuildArguments(printPrompt, request.ReasoningLevel),
         };
 
         // The interactive launch also plans a daemon stop; the
         // reasoning lives with the helper it calls.
         return new LaunchPlan(config, actions, BuildDaemonStopProcess(request, printPrompt));
+    }
+
+    /// <summary>
+    /// The argv for either mode: the exec subcommand and prompt for a print
+    /// launch, plus -c with its config override as one argv element beside
+    /// the switch. The installed CLI has no dedicated effort flag.
+    /// </summary>
+    private static List<string> BuildArguments(string? printPrompt, string? reasoningLevel)
+    {
+        List<string> args = printPrompt is null ? [] : ["exec", "--skip-git-repo-check", printPrompt];
+        if (reasoningLevel is { Length: > 0 })
+        {
+            args.Add("-c");
+            args.Add($"model_reasoning_effort={reasoningLevel}");
+        }
+
+        return args;
     }
 
     /// <summary>

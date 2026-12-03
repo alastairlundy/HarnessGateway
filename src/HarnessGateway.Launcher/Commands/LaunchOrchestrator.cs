@@ -45,6 +45,10 @@ public sealed class LaunchOrchestrator
     /// <paramref name="cleanEnv"/> is the Environment Variable Scrub opt-in,
     /// passed through untouched - whether any listed variable is present at
     /// handoff is the flow's business, not this mapping layer's.
+    /// <paramref name="reasoningLevel"/> is the per-run reasoning level, also
+    /// passed verbatim: whether the level is valid for the resolved harness
+    /// and model, and whether it can be applied at all, are the flow's
+    /// decisions.
     /// </summary>
     public async Task<int> RunAsync(
         string agentName, string? providerName,
@@ -55,6 +59,7 @@ public sealed class LaunchOrchestrator
         string? printPrompt = null,
         bool nonInteractive = false,
         bool cleanEnv = false,
+        string? reasoningLevel = null,
         CancellationToken cancellationToken = default)
     {
         LaunchRequest request = new(
@@ -69,7 +74,8 @@ public sealed class LaunchOrchestrator
             Print: print,
             PrintPrompt: printPrompt,
             NonInteractive: nonInteractive,
-            CleanEnv: cleanEnv);
+            CleanEnv: cleanEnv,
+            ReasoningLevel: reasoningLevel);
 
         LaunchOutcome outcome = await _flow.ExecuteAsync(request, cancellationToken)
             .ConfigureAwait(true);
@@ -144,6 +150,9 @@ public sealed class LaunchOrchestrator
         // The unlisted-model refusal reuses exit 3: no new exit code, the
         // README table keeps its size.
         LaunchRefusalKind.UnlistedModel => (int)LaunchExitCode.UnknownAgent,
+        // A reasoning level proven wrong is user-rectifiable in the same way:
+        // re-run with a supported value. No new exit code is appended.
+        LaunchRefusalKind.InvalidReasoningLevel => (int)LaunchExitCode.UnknownAgent,
         LaunchRefusalKind.ProviderBlockConflict => (int)LaunchExitCode.ConfigConflict,
         // GUI stops reuse the unavailable-harness family: a confirmation
         // nothing confirmed and a surface nothing can carry both mean this

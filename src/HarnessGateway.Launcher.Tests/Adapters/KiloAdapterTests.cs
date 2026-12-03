@@ -14,7 +14,8 @@ public class KiloAdapterTests
         string? apiKey = "sk-test",
         bool adHoc = false,
         IProtocolEmissionPlanner? planner = null,
-        string baseUriText = "https://api.example.com/v1")
+        string baseUriText = "https://api.example.com/v1",
+        string? reasoningLevel = null)
     {
         Uri baseUri = new(baseUriText);
         Provider provider = new()
@@ -37,7 +38,8 @@ public class KiloAdapterTests
             launch,
             apiKey,
             Path.GetTempPath(),
-            planner ?? new ProtocolEmissionPlanner());
+            planner ?? new ProtocolEmissionPlanner(),
+            reasoningLevel);
     }
 
     [Test]
@@ -245,5 +247,50 @@ public class KiloAdapterTests
         // options rather than the global slot the interactive launch uses.
         await Assert.That(plan.Process.ArgumentList).IsEquivalentTo(
             ["run", "--model", "openai-compatible/gpt-5", "fix the failing test"]);
+    }
+
+    [Test]
+    public async Task PlanNonInteractive_appends_the_variant_name_to_the_run_command()
+    {
+        KiloAdapter adapter = new KiloAdapter();
+        ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+        LaunchPlan plan = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+        // --variant is Kilo's standalone run-command selector: the level
+        // never replaces or fuses with the model id.
+        await Assert.That(plan.Process.ArgumentList).IsEquivalentTo(
+            ["run", "--model", "openai-compatible/gpt-5", "fix the failing test", "--variant", "high"]);
+        await Assert.That(plan.Process.ArgumentList).DoesNotContain("gpt-5:high");
+    }
+
+    [Test]
+    public async Task PlanLaunch_ignores_a_reasoning_level_in_the_interactive_plan()
+    {
+        KiloAdapter adapter = new KiloAdapter();
+        ResolvedLaunch request = CreateRequest(reasoningLevel: "high");
+
+        LaunchPlan plan = await adapter.PlanLaunchAsync(request);
+
+        // The TUI has no launch-time variant flag; even a carried level
+        // must not reach its global argv.
+        await Assert.That(plan.Process.ArgumentList)
+            .IsEquivalentTo(["--model", "openai-compatible/gpt-5"]);
+        await Assert.That(plan.Process.ArgumentList).DoesNotContain("--variant");
+    }
+
+    [Test]
+    public async Task Plans_without_a_reasoning_level_leave_arguments_unchanged()
+    {
+        KiloAdapter adapter = new KiloAdapter();
+        ResolvedLaunch request = CreateRequest();
+
+        LaunchPlan interactive = await adapter.PlanLaunchAsync(request);
+        LaunchPlan print = await adapter.PlanNonInteractiveAsync(request, "fix the failing test");
+
+        await Assert.That(interactive.Process.ArgumentList)
+            .IsEquivalentTo(["--model", "openai-compatible/gpt-5"]);
+        await Assert.That(print.Process.ArgumentList)
+            .IsEquivalentTo(["run", "--model", "openai-compatible/gpt-5", "fix the failing test"]);
     }
 }

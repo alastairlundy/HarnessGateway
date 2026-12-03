@@ -70,10 +70,11 @@ public static class WizardTestHelper
         string name = "TestAgent",
         AvailabilityResult? availability = null,
         bool requiresModel = false,
-        IReadOnlySet<ProtocolKind>? supportedProtocols = null)
+        IReadOnlySet<ProtocolKind>? supportedProtocols = null,
+        string? commandName = null)
     {
         return new TestHarnessAdapterForWizard(
-            name, availability ?? AvailabilityResult.Found, requiresModel, supportedProtocols);
+            name, availability ?? AvailabilityResult.Found, requiresModel, supportedProtocols, commandName);
     }
 
     private sealed class TestHarnessAdapterForWizard : IHarnessAdapter
