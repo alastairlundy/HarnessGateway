@@ -7,9 +7,11 @@ namespace HarnessGateway.Launcher.Tests.Launch;
 /// Every reasoning-level rule in its pinned check order, driven only by
 /// hand-built resolved data: no real harness, no catalog read, no flow. The
 /// two harness special cases are accepted ahead of the catalog rule but only
-/// on an attributed model, the Codex attribution condition ahead of it too,
-/// everything unprovable warns rather than refuses except the two client
-/// features, and <c>OfferedLevels</c> offers exactly what these rules accept.
+/// on an attributed model, Codex's client features keep their attribution
+/// condition ahead of the catalog rule while a model's own listed
+/// <c>max</c> does not, everything unprovable warns rather than refuses
+/// except the two client features, and <c>OfferedLevels</c> offers exactly
+/// what these rules accept.
 /// </summary>
 public class ReasoningLevelValidatorTests
 {
@@ -125,20 +127,37 @@ public class ReasoningLevelValidatorTests
     }
 
     [Test]
-    [Arguments("max")]
-    [Arguments("ultra")]
-    public async Task Max_and_ultra_refuse_for_Codex_without_OpenAI_attribution_before_the_catalog_rule(string level)
+    public async Task Ultra_refuses_for_Codex_without_OpenAI_attribution_before_the_catalog_rule()
     {
         // The catalog lists the very level: if the attribution check came
         // after the catalog rule this would be accepted instead of refused.
+        // ultra is a Codex client feature, not a model effort value, so the
+        // gate wins over the catalog's listing.
         ReasoningValidationOutcome outcome = _validator.Validate(Input(
-            level,
+            "ultra",
             harness: "codex",
             attributedToOpenAI: false,
-            catalogEffortValues: [level]));
+            catalogEffortValues: ["ultra"]));
 
         await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Refused>();
-        await Assert.That(MessageOf(outcome)).IsNotEmpty();
+        await Assert.That(MessageOf(outcome)).Contains("OpenAI");
+    }
+
+    [Test]
+    public async Task A_model_defined_max_effort_is_accepted_for_Codex_on_a_non_OpenAI_model()
+    {
+        // The reported bug: an Anthropic-attributed model whose catalog
+        // entry lists high and max. A max in a model's own effort values is
+        // a model reasoning level, not the OpenAI-only Codex harness mode,
+        // so the attribution gate must not refuse it before the catalog
+        // rule can accept it.
+        ReasoningValidationOutcome outcome = _validator.Validate(Input(
+            "max",
+            harness: "codex",
+            catalogEffortValues: ["high", "max"],
+            attributedToAnthropic: true));
+
+        await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Accepted>();
     }
 
     [Test]
@@ -169,17 +188,18 @@ public class ReasoningLevelValidatorTests
     }
 
     [Test]
-    public async Task Max_still_refuses_when_a_listed_model_is_not_OpenAI_attributed()
+    public async Task Max_refuses_when_the_catalog_proves_the_model_does_not_expose_one()
     {
-        // The catalog listed the model under a non-OpenAI provider: this is a
-        // proven negative, not a missing one.
+        // The catalog listed the model and its effort values omit max: a
+        // proven negative, and with no OpenAI attribution there is no
+        // harness Max mode to fall back on either.
         ReasoningValidationOutcome outcome = _validator.Validate(Input(
             "max",
             harness: "codex",
             catalogEffortValues: ["low", "high"]));
 
         await Assert.That(outcome).IsTypeOf<ReasoningValidationOutcome.Refused>();
-        await Assert.That(MessageOf(outcome)).Contains("not attributed to OpenAI");
+        await Assert.That(MessageOf(outcome)).Contains("not among the effort values");
     }
 
     [Test]
@@ -249,15 +269,18 @@ public class ReasoningLevelValidatorTests
         AICatalog anthropic = Catalog("anthropic", Model("claude-sonnet-4-5"));
 
         IReadOnlyList<string> offered = ReasoningLevelValidator.OfferedLevels(
-            "claude-code", "claude-sonnet-4-5", anthropic);
+            "claude-code", "claude-sonnet-4-5", ["low", "medium", "high"], anthropic);
 
-        await Assert.That(offered).IsEquivalentTo(["ultracode"]);
+        await Assert.That(offered).IsEquivalentTo(["low", "medium", "high", "ultracode"]);
+        // Codex on the same model accepts no pinned level, so only the
+        // catalog's own values are offered there.
         await Assert.That(ReasoningLevelValidator.OfferedLevels(
-            "codex", "claude-sonnet-4-5", anthropic)).IsEmpty();
+            "codex", "claude-sonnet-4-5", ["low", "medium", "high"], anthropic))
+            .IsEquivalentTo(["low", "medium", "high"]);
         await Assert.That(ReasoningLevelValidator.OfferedLevels(
-            "claude-code", "claude-sonnet-4-5", new AICatalog())).IsEmpty();
+            "claude-code", "claude-sonnet-4-5", [], new AICatalog())).IsEmpty();
         await Assert.That(ReasoningLevelValidator.OfferedLevels(
-            "claude-code", "claude-sonnet-4-5", null)).IsEmpty();
+            "claude-code", "claude-sonnet-4-5", [], null)).IsEmpty();
     }
 
     [Test]
@@ -267,13 +290,42 @@ public class ReasoningLevelValidatorTests
         AICatalog hosted = Catalog("azure", Model("gpt-5", canonicalModelId: "openai/gpt-5"));
 
         await Assert.That(ReasoningLevelValidator.OfferedLevels(
-            "codex", "gpt-5", openAi)).IsEquivalentTo(["max", "ultra"]);
+            "codex", "gpt-5", ["low"], openAi)).IsEquivalentTo(["low", "max", "ultra"]);
         await Assert.That(ReasoningLevelValidator.OfferedLevels(
-            "codex", "gpt-5", hosted)).IsEquivalentTo(["max", "ultra"]);
+            "codex", "gpt-5", ["low"], hosted)).IsEquivalentTo(["low", "max", "ultra"]);
         await Assert.That(ReasoningLevelValidator.OfferedLevels(
-            "claude-code", "gpt-5", openAi)).IsEmpty();
+            "claude-code", "gpt-5", ["low"], openAi)).IsEquivalentTo(["low"]);
         await Assert.That(ReasoningLevelValidator.OfferedLevels(
-            "codex", "gpt-5", Catalog("anthropic", Model("gpt-5")))).IsEmpty();
+            "codex", "gpt-5", ["low"], Catalog("anthropic", Model("gpt-5"))))
+            .IsEquivalentTo(["low"]);
+    }
+
+    [Test]
+    public async Task Offered_levels_exclude_catalog_values_launch_validation_refuses()
+    {
+        // The wizard builds its choices from this query, so a catalog value
+        // the launch path refuses must not be offered: on Codex, ultra
+        // needs OpenAI attribution, and a non-OpenAI model's listed ultra
+        // is dropped while its other values stay.
+        AICatalog anthropic = Catalog("anthropic", Model("claude-sonnet-4-5"));
+
+        IReadOnlyList<string> offered = ReasoningLevelValidator.OfferedLevels(
+            "codex", "claude-sonnet-4-5", ["low", "ultra"], anthropic);
+
+        await Assert.That(offered).IsEquivalentTo(["low"]);
+    }
+
+    [Test]
+    public async Task Offered_levels_include_a_model_defined_max_for_Codex_on_a_non_OpenAI_model()
+    {
+        // A model that exposes max as one of its effort values can use it
+        // on Codex: the level is offered, and the launch path accepts it.
+        AICatalog anthropic = Catalog("anthropic", Model("claude-sonnet-4-5"));
+
+        IReadOnlyList<string> offered = ReasoningLevelValidator.OfferedLevels(
+            "codex", "claude-sonnet-4-5", ["high", "max"], anthropic);
+
+        await Assert.That(offered).IsEquivalentTo(["high", "max"]);
     }
 
     private static AIModelInfo Model(string id, string? canonicalModelId = null) =>

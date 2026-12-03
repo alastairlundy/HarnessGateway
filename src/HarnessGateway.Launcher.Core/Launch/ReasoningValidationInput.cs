@@ -3,7 +3,8 @@ namespace HarnessGateway.Launcher.Core.Launch;
 /// <summary>
 /// Everything the reasoning-level validator needs, and nothing else: the
 /// resolved harness identifier, the resolved model id, whether the catalog
-/// attributes that model to OpenAI (Codex's <c>max</c>/<c>ultra</c>) or to
+/// attributes that model to OpenAI (Codex's harness Max mode and
+/// <c>ultra</c>) or to
 /// Anthropic (Claude Code's <c>ultracode</c>), whether the catalog actually
 /// lists the model (so a missing catalog cannot be read as a negative), the
 /// catalog's effort values for it (empty when the catalog carries none), and

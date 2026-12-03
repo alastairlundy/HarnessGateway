@@ -63,3 +63,7 @@ A provider identity a harness uses in its own model catalog to resolve model ref
 ## Reasoning level
 
 The level the caller specifies on `launch`; the adapter passes it to the harness, and the harness sets reasoning effort or thinking on the model through its own mechanism (a flag, a config override, or a model-selector variant). The harness's own word for the concept stays adapter-local.
+
+## Codex harness reasoning mode
+
+A reasoning mode the Codex harness defines itself, rather than an effort value a model lists; `max` and `ultra` are the examples. Both are supported only on models the models.dev catalog attributes to OpenAI, so a model the catalog attributes elsewhere can use neither as a mode. `max` collides with a model reasoning effort of the same name, because a model's own effort values may include a `max` that is not the harness mode. The validator reads a Codex `max` as the mode only on an OpenAI-attributed model and as the model's own effort value everywhere else. `ultra` is always the mode, and the validator refuses it without OpenAI attribution.

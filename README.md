@@ -258,11 +258,13 @@ prompts for the harness, provider, key, and model, in that order. For the model 
 fetches the endpoint's model list (it appends `/models` to your configured path, see
 [Endpoint conventions](#endpoint-conventions)) to fill in your choices, and falls back to
 free text if that request fails. For a harness that can take a level interactively, it
-asks for a reasoning level after the model step, offering that model's catalog effort
-values plus any pinned level the validator would accept for that harness and model
+asks for a reasoning level after the model step, offering the catalog effort
+values the launch validator would accept for that harness and model, plus any
+pinned level it would accept
 (`ultracode` for Claude Code on an Anthropic model, `max`/`ultra` for Codex on an
 OpenAI one), a `[manual]` entry for anything else, or free text when the catalog has
-none; the answer is per-run only and is still checked at launch. Nothing it
+none; the answer is per-run only and is still checked at launch. A value
+validation refuses is never offered. Nothing it
 collects gets saved. Options
 without a harness are a parse error, not a silently ignored flag. An aborted
 wizard run exits with the same code the direct `launch` path returns for the
@@ -342,21 +344,27 @@ values the [models.dev catalog](#models-and-provider-disambiguation) lists for
 the resolved model. A level among them is accepted. Three cases the catalog
 alone can't decide are handled explicitly: an empty level is refused,
 `ultracode` is accepted for Claude Code only on models the catalog attributes
-to Anthropic, and `max` or `ultra` are accepted for Codex only on models the
-catalog attributes to OpenAI. Attribution follows the model, not the host. An
+to Anthropic, and Codex's `ultra` is accepted only on models the catalog
+attributes to OpenAI. Codex `max` is two things: the harness's Max mode, an
+OpenAI-only client feature the launcher accepts for OpenAI-attributed models
+even when the catalog disagrees, and a model reasoning level some models list
+in their own effort values - a model that exposes `max` can use it on Codex
+whatever its attribution. Attribution follows the model, not the host. An
 OpenAI model listed under Azure OpenAI or Amazon Bedrock still counts when the
 catalog records an `openai/` canonical id for it, and an Anthropic model
 hosted elsewhere counts the same way with `anthropic/`. When the catalog lists
-effort values but the level is not among them - including Codex `max`/`ultra`
-on a model that isn't attributed to OpenAI, or Claude Code `ultracode` on a
+effort values but the level is not among them - including Codex `ultra` on a
+model that isn't attributed to OpenAI, or Claude Code `ultracode` on a
 model that isn't attributed to Anthropic - the launch is refused with exit
 code 3. When the catalog has no effort values for the model (an uncataloged
 model, a cold cache, or a failed fetch), the launcher prints a warning to
 stderr and launches anyway: what it cannot prove wrong is never treated as
-invalid. That includes Codex `max`, which is a documented effort value any
-model can advertise. The two client features are the exceptions: Codex
-`ultra` and Claude Code `ultracode` are not effort values, so without
-catalog attribution the launcher still refuses them with exit code 3.
+invalid. That includes Codex `max`. Without effort data nothing proves the
+model does not expose one, and without attribution nothing confirms the mode
+either. The two client features
+are the exceptions: Codex `ultra` and Claude Code `ultracode` are not effort
+values, so without catalog attribution the launcher still refuses them with
+exit code 3.
 
 A level reaches the harness only where one has a launch-time mechanism:
 `--effort` for Claude Code, `-c model_reasoning_effort=<level>` for Codex,
@@ -766,7 +774,7 @@ leaves it untouched.
 |------|------|---------|
 | 0 | Ok | Command succeeded. For `launch`, the harness process itself exited 0. For a detached GUI launch (`--persist config`), the app was handed off successfully and there is no exit status to wait for |
 | 2 | UsageError | Invalid arguments, an incomplete `--endpoint`/`--protocol` pair or invalid override values, a launch with nothing configured (empty settings and no complete override pair), a `remove` that would break the default pointer or empty the entry list, `--confirm-running` against a CLI harness, which has no running instance to confirm (ConfirmUnsupportedForHarness), or `-p`/`--print` against a harness with no non-interactive mode or with no prompt to run (PrintUnsupportedForHarness, PrintPromptMissing) |
-| 3 | UnknownAgent | Unrecognized harness identifier, a protocol the chosen harness doesn't support, a launch whose effective model is not listed in a provider's non-empty catalog (UnlistedModel), or a reasoning level proven wrong for the harness and model (InvalidReasoningLevel: empty, outside the catalog's effort values, or Codex `max`/`ultra` on a model not attributed to OpenAI). A near miss prompts a suggestion of the correct identifier or entry name |
+| 3 | UnknownAgent | Unrecognized harness identifier, a protocol the chosen harness doesn't support, a launch whose effective model is not listed in a provider's non-empty catalog (UnlistedModel), or a reasoning level proven wrong for the harness and model (InvalidReasoningLevel: empty, outside the catalog's effort values, or Codex `ultra` on a model not attributed to OpenAI). A near miss prompts a suggestion of the correct identifier or entry name |
 | 4 | HarnessUnavailable | The harness is known but not installed or not detectable on `PATH` (for a GUI harness: not found on `PATH` or in the OS's conventional install locations), or a GUI launch stopped because an already-running instance was not confirmed (RunningInstanceUnconfirmed), or because the harness's declared configuration support cannot carry the launch's key or overrides (GuiProviderUnsupported) |
 | 5 | EndpointUnreachable | **Reserved.** Declared but never returned; nothing currently probes an endpoint's reachability |
 | 6 | RequiredModelMissing | **Reserved.** Declared but never returned; the launcher prints a warning when a harness requires a model but has none, then launches it anyway |

@@ -320,13 +320,14 @@ public sealed class WizardPipeline
     }
 
     /// <summary>
-    /// The level prompt's choices: the catalog's effort values for the
-    /// picked model, then the pinned levels the validator would accept for
-    /// this harness and model (asked through
-    /// <c>ReasoningLevelValidator.OfferedLevels</c>, so the offered set
-    /// cannot drift from the accepted set - <c>ultracode</c> for Claude Code
-    /// on an Anthropic model, <c>max</c>/<c>ultra</c> for Codex on an OpenAI
-    /// one, and none when the catalog cannot confirm the model), then the
+    /// The level prompt's choices, all built by
+    /// <c>ReasoningLevelValidator.OfferedLevels</c> so the offered set
+    /// cannot drift from the set the launch path accepts: the catalog's
+    /// effort values for the picked model filtered through the same
+    /// validation the launch makes, so a value validation refuses is never
+    /// offered, then the pinned levels the harness special cases accept
+    /// (<c>ultracode</c> for Claude Code on an Anthropic model,
+    /// <c>max</c>/<c>ultra</c> for Codex on an OpenAI one), then the
     /// manual entry for anything else. The wizard offers no vocabulary of
     /// its own.
     /// </summary>
@@ -337,18 +338,13 @@ public sealed class WizardPipeline
         ModelEffortValues effortValues)
     {
         List<ConsoleChoice> choices = [new(NoReasoningLevel, "do not set a reasoning level")];
-        foreach (string value in effortValues.Values)
+        foreach (string value in ReasoningLevelValidator.OfferedLevels(
+                     adapter.Metadata.CommandName,
+                     model ?? string.Empty,
+                     effortValues.Values,
+                     read?.Catalog))
         {
             choices.Add(new ConsoleChoice(value));
-        }
-
-        foreach (string value in ReasoningLevelValidator.OfferedLevels(
-                     adapter.Metadata.CommandName, model ?? string.Empty, read?.Catalog))
-        {
-            if (!choices.Any(c => string.Equals(c.Name, value, StringComparison.OrdinalIgnoreCase)))
-            {
-                choices.Add(new ConsoleChoice(value));
-            }
         }
 
         choices.Add(new ConsoleChoice(

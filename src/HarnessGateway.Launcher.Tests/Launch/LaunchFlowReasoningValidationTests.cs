@@ -238,7 +238,7 @@ public class LaunchFlowReasoningValidationTests
     }
 
     [Test]
-    public async Task Codex_max_on_a_non_OpenAI_model_refuses_before_spawning()
+    public async Task Codex_max_refuses_when_the_model_exposes_no_max_effort()
     {
         (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
             "codex", Catalog("anthropic", "claude-sonnet", "high"));
@@ -248,9 +248,26 @@ public class LaunchFlowReasoningValidationTests
 
         LaunchRefused refusal = (LaunchRefused)outcome;
         await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
-        await Assert.That(refusal.Message).Contains("only on OpenAI models");
+        await Assert.That(refusal.Message).Contains("not among the effort values");
         await Assert.That(runner.Plans).IsEmpty();
         await Assert.That(adapter.LastLaunch).IsNull();
+    }
+
+    [Test]
+    public async Task Codex_max_on_a_model_that_exposes_max_effort_is_accepted()
+    {
+        // max here is a model reasoning level the catalog lists for the
+        // Anthropic model itself, not the OpenAI-only Codex harness mode:
+        // the attribution gate must not block it ahead of the catalog rule.
+        (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
+            "codex", Catalog("anthropic", "claude-sonnet", "high", "max"));
+
+        LaunchOutcome outcome = await flow.ExecuteAsync(
+            Request("codex", model: "claude-sonnet", level: "max"));
+
+        await Assert.That(outcome is LaunchCompleted).IsTrue();
+        await Assert.That(adapter.LastLaunch!.ReasoningLevel).IsEqualTo("max");
+        await Assert.That(runner.Plans.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -285,7 +302,7 @@ public class LaunchFlowReasoningValidationTests
     }
 
     [Test]
-    public async Task Codex_max_is_refused_for_a_non_OpenAI_model_hosted_by_another_provider()
+    public async Task Codex_max_is_refused_for_a_hosted_non_OpenAI_model_that_exposes_no_max_effort()
     {
         (LaunchFlow flow, RecordingRunner runner, _, RecordingAdapter adapter, _) = CreateFlow(
             "codex", HostedCatalog(
@@ -297,7 +314,7 @@ public class LaunchFlowReasoningValidationTests
 
         LaunchRefused refusal = (LaunchRefused)outcome;
         await Assert.That(refusal.Kind).IsEqualTo(LaunchRefusalKind.InvalidReasoningLevel);
-        await Assert.That(refusal.Message).Contains("only on OpenAI models");
+        await Assert.That(refusal.Message).Contains("not among the effort values");
         await Assert.That(runner.Plans).IsEmpty();
         await Assert.That(adapter.LastLaunch).IsNull();
     }

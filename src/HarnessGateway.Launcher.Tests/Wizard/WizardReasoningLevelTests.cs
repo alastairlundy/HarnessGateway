@@ -507,6 +507,92 @@ public class WizardReasoningLevelTests
         }
     }
 
+    [Test]
+    public async Task A_model_defined_max_is_offered_and_carried_for_Codex_on_an_Anthropic_model()
+    {
+        string cacheDir = CreateTempDir();
+        (string tempDir, SettingsStore store, FakeSecureKeyStore keyStore) =
+            WizardTestHelper.CreateTestEnvironment(SettingsWithSavedKey());
+        keyStore.Seed("hgkey:default", "saved-key");
+        try
+        {
+            // The catalog lists high and max for the Anthropic model: max is
+            // a model reasoning level, not the OpenAI-only Codex harness
+            // mode, so it is offered and picking it carries it instead of
+            // refusing the launch with exit 3.
+            ReasoningOptionsLookup lookup = await SeedLookupAsync(
+                cacheDir, CatalogWithEffort(ModelId, "high", "max"));
+            TestConsole console = new TestConsole();
+            IHarnessAdapter adapter = WizardTestHelper.CreateTestAdapter(
+                "Codex", requiresModel: true, commandName: "codex");
+            WizardPipeline pipeline = new WizardPipeline(
+                console, [adapter], store, keyStore, reasoningOptionsLookup: lookup);
+
+            console.EnqueueChoice("Codex");
+            console.EnqueueChoice("default");
+            console.EnqueueText(ModelId);
+            console.EnqueueChoice("max");
+
+            WizardResult? result = await pipeline.RunAsync();
+
+            await Assert.That(result).IsNotNull();
+            await Assert.That(result.ReasoningLevel).IsEqualTo("max");
+            List<PromptLogEntry> prompts = [.. console.Prompts];
+            int levelIndex = prompts.FindIndex(p => p.Title == LevelPrompt);
+            await Assert.That(levelIndex).IsGreaterThan(-1);
+            await Assert.That(prompts[levelIndex].Choices.Select(c => c.Name))
+                .IsEquivalentTo([NoLevel, "high", "max", ManualLevel]);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+            Directory.Delete(cacheDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Catalog_values_launch_validation_refuses_are_not_offered()
+    {
+        string cacheDir = CreateTempDir();
+        (string tempDir, SettingsStore store, FakeSecureKeyStore keyStore) =
+            WizardTestHelper.CreateTestEnvironment(SettingsWithSavedKey());
+        keyStore.Seed("hgkey:default", "saved-key");
+        try
+        {
+            // Codex on a non-OpenAI model: ultra needs OpenAI attribution,
+            // so the wizard filters it out of the catalog's list instead of
+            // offering a value the launch would refuse with exit 3. The
+            // model's other listed values stay.
+            ReasoningOptionsLookup lookup = await SeedLookupAsync(
+                cacheDir, CatalogWithEffort(ModelId, "low", "ultra"));
+            TestConsole console = new TestConsole();
+            IHarnessAdapter adapter = WizardTestHelper.CreateTestAdapter(
+                "Codex", requiresModel: true, commandName: "codex");
+            WizardPipeline pipeline = new WizardPipeline(
+                console, [adapter], store, keyStore, reasoningOptionsLookup: lookup);
+
+            console.EnqueueChoice("Codex");
+            console.EnqueueChoice("default");
+            console.EnqueueText(ModelId);
+            console.EnqueueChoice("low");
+
+            WizardResult? result = await pipeline.RunAsync();
+
+            await Assert.That(result).IsNotNull();
+            await Assert.That(result.ReasoningLevel).IsEqualTo("low");
+            List<PromptLogEntry> prompts = [.. console.Prompts];
+            int levelIndex = prompts.FindIndex(p => p.Title == LevelPrompt);
+            await Assert.That(levelIndex).IsGreaterThan(-1);
+            await Assert.That(prompts[levelIndex].Choices.Select(c => c.Name))
+                .IsEquivalentTo([NoLevel, "low", ManualLevel]);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+            Directory.Delete(cacheDir, true);
+        }
+    }
+
     private static AICatalog CatalogForProvider(
         string providerId, string modelId, params string[] values)
     {
