@@ -585,7 +585,8 @@ public sealed class LaunchFlow
                 && resolvedModel is not null
                 && launch is LaunchResolution.ProviderCase selected)
             {
-                PersistDefaultModel(settings, selected.Provider.Name, resolvedModel);
+                await PersistDefaultModel(selected.Provider.Name, resolvedModel, ct)
+                    .ConfigureAwait(true);
             }
 
             // --persist reasoning saves the level this invocation carried as a
@@ -597,7 +598,8 @@ public sealed class LaunchFlow
             if (request.Persist.Contains("reasoning", StringComparer.OrdinalIgnoreCase)
                 && request.ReasoningLevel is { Length: > 0 })
             {
-                PersistDefaultReasoningLevel(settings, request.ReasoningLevel);
+                await PersistDefaultReasoningLevel(request.ReasoningLevel, ct)
+                    .ConfigureAwait(true);
             }
 
             return new LaunchCompleted(completed);
@@ -984,14 +986,17 @@ public sealed class LaunchFlow
         }
     }
 
-    private void PersistDefaultModel(LauncherSettings settings, string providerName, string model)
+    private async Task PersistDefaultModel(string providerName, string model, CancellationToken ct)
     {
-        // Persist onto the stored entry by name only: per-launch field
-        // overrides (--endpoint/--protocol/--model layering) never go back
-        // into settings, and a --provider launch never re-points DefaultProvider.
-        // Only the provider case calls this - an ad-hoc launch has no stored
-        // entry to persist onto and never reaches this method.
-        int index = settings.Providers.FindIndex(b =>
+        // Reload instead of saving the launch-time snapshot. A harness session
+        // can outlast concurrent config or provider commands, and a stale write
+        // would undo them. Persist onto the stored entry by name only, so
+        // per-launch field overrides (--endpoint/--protocol/--model layering)
+        // never go back into settings and a --provider launch never re-points
+        // DefaultProvider. Only the provider case calls this. An ad-hoc launch
+        // has no stored entry to persist onto and never reaches this method.
+        LauncherSettings current = await _settingsStore.LoadAsync(ct).ConfigureAwait(true);
+        int index = current.Providers.FindIndex(b =>
             string.Equals(b.Name, providerName, StringComparison.OrdinalIgnoreCase));
 
         if (index < 0)
@@ -999,20 +1004,22 @@ public sealed class LaunchFlow
             return;
         }
 
-        settings.Providers[index] = settings.Providers[index] with { DefaultModel = model };
-        _settingsStore.Save(settings);
+        current.Providers[index] = current.Providers[index] with { DefaultModel = model };
+        _settingsStore.Save(current);
     }
 
     /// <summary>
     /// Writes the launcher-wide reasoning default through the same typed-key
     /// setter the config verb uses, so both write paths share one validation
-    /// and one on-disk shape. This is a settings write: no backup marker and no
-    /// self-heal involvement, unlike the harness config actions the restore
-    /// guarantee covers.
+    /// and one on-disk shape. The method reloads settings before saving, which
+    /// keeps concurrent writes made during the harness run. Only this one field
+    /// changes. No backup marker is recorded, matching the other settings
+    /// write paths rather than the harness config actions the restore covers.
     /// </summary>
-    private void PersistDefaultReasoningLevel(LauncherSettings settings, string level)
+    private async Task PersistDefaultReasoningLevel(string level, CancellationToken ct)
     {
-        ConfigKeyResult written = ConfigKeyResolver.Set(settings, "defaultReasoningLevel", level);
+        LauncherSettings current = await _settingsStore.LoadAsync(ct).ConfigureAwait(true);
+        ConfigKeyResult written = ConfigKeyResolver.Set(current, "defaultReasoningLevel", level);
         if (written.IsSuccess && written.Settings is not null)
         {
             _settingsStore.Save(written.Settings);

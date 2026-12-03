@@ -340,13 +340,16 @@ public sealed class ConfigCommand : Command
         }
 
         settings.Providers.Clear();
-        _settingsStore.Save(settings with
+        string? saveFailure = SaveWipedSettings(settings);
+        if (saveFailure is not null)
         {
-            DefaultProvider = string.Empty,
-            DefaultReasoningLevel = string.Empty,
-        });
+            keyFailures.Add(saveFailure);
+        }
+        else
+        {
+            Console.WriteLine("Saved configuration reset.");
+        }
 
-        Console.WriteLine("Saved configuration reset.");
         if (keyFailures.Count > 0)
         {
             await Console.Error.WriteLineAsync(
@@ -355,6 +358,32 @@ public sealed class ConfigCommand : Command
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Writes the wiped settings. An I/O or permission failure becomes a report
+    /// message instead of an exception. The stored keys are already deleted, so
+    /// a settings file that cannot be rewritten still lists their references.
+    /// The method returns null after Save writes the file; any other result
+    /// tells the caller to skip the success line.
+    /// </summary>
+    private string? SaveWipedSettings(LauncherSettings settings)
+    {
+        try
+        {
+            _settingsStore.Save(settings with
+            {
+                DefaultProvider = string.Empty,
+                DefaultReasoningLevel = string.Empty,
+            });
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return
+                $"Settings save failed: {ex.Message} The settings file may still " +
+                "reference credentials that were deleted.";
+        }
     }
 
     /// <summary>

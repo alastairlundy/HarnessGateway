@@ -531,7 +531,9 @@ declining leaves everything unchanged and exits 0. With no terminal to answer,
 the command exits with code 2 and points at `--yes`. `config reset --yes` skips
 the prompt and wipes without asking. A credential-store failure during the
 wipe is reported on stderr and exits with code 7; the saved configuration is
-still reset.
+still reset. If the settings file itself cannot be written, that failure is
+reported the same way and also exits 7, but the file is left as it was and may
+still reference credentials the wipe deleted.
 
 ### Providers
 
@@ -778,7 +780,7 @@ leaves it untouched.
 | 4 | HarnessUnavailable | The harness is known but not installed or not detectable on `PATH` (for a GUI harness: not found on `PATH` or in the OS's conventional install locations), or a GUI launch stopped because an already-running instance was not confirmed (RunningInstanceUnconfirmed), or because the harness's declared configuration support cannot carry the launch's key or overrides (GuiProviderUnsupported) |
 | 5 | EndpointUnreachable | **Reserved.** Declared but never returned; nothing currently probes an endpoint's reachability |
 | 6 | RequiredModelMissing | **Reserved.** Declared but never returned; the launcher prints a warning when a harness requires a model but has none, then launches it anyway |
-| 7 | ConfigRestoreFailure | Credential-store failure (absent key or store error), or an unexpected fault inside the launch flow, including a config restore that fails. Messages from the unexpected path start with `Launch failed:` |
+| 7 | ConfigRestoreFailure | Credential-store failure (absent key or store error), a settings file that cannot be written during `config reset`, or an unexpected fault inside the launch flow, including a config restore that fails. Messages from the unexpected path start with `Launch failed:` |
 | 8 | UnknownProviderName | `--provider` matched no entry (unknown provider name), the default-provider pointer is set but names no saved entry (DanglingDefaultProvider), or the pointer is empty while saved entries exist (AbsentDefaultProvider, no first-entry fallback) |
 | 9 | UnsupportedSettingsSchema | `schemaVersion` is missing, malformed, or newer than this build. Nothing is written |
 | 10 | ConfigConflict | A user-authored `model_providers.harnessgateway` block already exists in the codex config |

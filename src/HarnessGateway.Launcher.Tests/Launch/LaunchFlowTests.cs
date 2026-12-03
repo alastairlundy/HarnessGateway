@@ -601,6 +601,85 @@ new FakeTerminalProbe(),
     }
 
     [Test]
+    public async Task ExecuteAsync_persist_reasoning_preserves_settings_written_during_the_run()
+    {
+        SettingsStore? concurrentStore = null;
+        (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"),
+            runner: new CallbackLaunchRunner(async _ =>
+            {
+                // A second writer changes settings while the harness runs.
+                LauncherSettings during = await concurrentStore!.LoadAsync();
+                during = during with { DefaultReasoningLevel = "low" };
+                during.Providers.Add(new Provider
+                {
+                    Name = "added-during-run",
+                    BaseUri = new Uri("https://api.added.example/v1"),
+                    DefaultProtocol = ProtocolKind.OpenAiChat,
+                });
+                concurrentStore.Save(during);
+                return 0;
+            }));
+        concurrentStore = new SettingsStore(settingsDir);
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, null,
+                    ["reasoning"], null, ReasoningLevel: "high"));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("high");
+            await Assert.That(saved.Providers.Select(b => b.Name)).Contains("added-during-run");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task ExecuteAsync_persist_model_preserves_settings_written_during_the_run()
+    {
+        SettingsStore? concurrentStore = null;
+        (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(
+            new TestHarnessAdapter("TestAgent"),
+            DefaultSettings("test-backend"),
+            runner: new CallbackLaunchRunner(async _ =>
+            {
+                LauncherSettings during = await concurrentStore!.LoadAsync();
+                during = during with { DefaultReasoningLevel = "low" };
+                during.Providers.Add(new Provider
+                {
+                    Name = "added-during-run",
+                    BaseUri = new Uri("https://api.added.example/v1"),
+                    DefaultProtocol = ProtocolKind.OpenAiChat,
+                });
+                concurrentStore.Save(during);
+                return 0;
+            }));
+        concurrentStore = new SettingsStore(settingsDir);
+        try
+        {
+            LaunchOutcome outcome = await flow.ExecuteAsync(
+                new LaunchRequest("TestAgent", null, null, null, "gpt-5", ["model"], null));
+
+            await Assert.That(ExitStatusOf((LaunchCompleted)outcome)).IsEqualTo(0);
+
+            LauncherSettings saved = await new SettingsStore(settingsDir).LoadAsync();
+            await Assert.That(saved.Providers[0].DefaultModel).IsEqualTo("gpt-5");
+            await Assert.That(saved.Providers.Select(b => b.Name)).Contains("added-during-run");
+            await Assert.That(saved.DefaultReasoningLevel).IsEqualTo("low");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
     public async Task ExecuteAsync_persist_reasoning_coexists_with_config_and_model()
     {
         (LaunchFlow flow, string tempDir, string settingsDir, _) = CreateFlow(

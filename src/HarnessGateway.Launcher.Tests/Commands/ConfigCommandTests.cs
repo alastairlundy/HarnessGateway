@@ -1516,6 +1516,77 @@ public class ConfigCommandTests
     }
 
     [Test]
+    public async Task Reset_reports_a_settings_save_failure_without_claiming_a_reset()
+    {
+        string tempDir = CreateTempDir();
+        SettingsStore store = CreateSettingsStore(tempDir);
+        string settingsPath = store.SettingsFilePath;
+        try
+        {
+            FakeSecureKeyStore keyStore = new();
+            keyStore.Seed("hgkey:work", "secret-work");
+            store.Save(SettingsWithProviders());
+            // A read-only file lets the load and key deletions through and
+            // makes the final write throw UnauthorizedAccessException.
+            File.SetAttributes(settingsPath, FileAttributes.ReadOnly);
+
+            ((int exitCode, string output), string errorOutput) =
+                await ConsoleErrorCapture.RunAsync(
+                    () => ConsoleOutputCapture.RunAsync(() =>
+                        Task.FromResult(InvokeConfig(
+                            store, "config reset --yes", keyStore, null, new FakeTerminalProbe()))));
+
+            await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.ConfigRestoreFailure);
+            await Assert.That(errorOutput).Contains("Settings save failed");
+            await Assert.That(errorOutput).Contains("may still reference credentials that were deleted");
+            await Assert.That(output).DoesNotContain("Saved configuration reset.");
+            LauncherSettings saved = await store.LoadAsync();
+            await Assert.That(saved.Providers).IsNotEmpty();
+            await Assert.That(keyStore.Contains("hgkey:work")).IsFalse();
+        }
+        finally
+        {
+            if (File.Exists(settingsPath))
+            {
+                File.SetAttributes(settingsPath, FileAttributes.Normal);
+            }
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public async Task Reset_prints_credential_failures_even_when_the_save_also_fails()
+    {
+        string tempDir = CreateTempDir();
+        SettingsStore store = CreateSettingsStore(tempDir);
+        string settingsPath = store.SettingsFilePath;
+        try
+        {
+            FakeSecureKeyStore keyStore = new() { FailDelete = true };
+            keyStore.Seed("hgkey:work", "secret-work");
+            store.Save(SettingsWithProviders());
+            File.SetAttributes(settingsPath, FileAttributes.ReadOnly);
+
+            (int exitCode, string errorOutput) = await ConsoleErrorCapture.RunAsync(() =>
+                Task.FromResult(InvokeConfig(
+                    store, "config reset --yes", keyStore, null, new FakeTerminalProbe())));
+
+            await Assert.That(exitCode).IsEqualTo((int)LaunchExitCode.ConfigRestoreFailure);
+            await Assert.That(errorOutput).Contains("Settings save failed");
+            await Assert.That(errorOutput).Contains("reference 'hgkey:work'");
+            await Assert.That(errorOutput).Contains("reference 'hgkey:other'");
+        }
+        finally
+        {
+            if (File.Exists(settingsPath))
+            {
+                File.SetAttributes(settingsPath, FileAttributes.Normal);
+            }
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
     public async Task Reset_reports_a_credential_deletion_failure_but_still_wipes()
     {
         string tempDir = CreateTempDir();
