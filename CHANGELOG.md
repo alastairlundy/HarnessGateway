@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to HarnessGateway are documented in this file.
+All notable changes to HarnessShifter are documented in this file.
 
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and version headings follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) in release-tag form (`0.1.0`). The heading matches the git tag the publish workflow asserts against the project's pinned version. Nothing enforces this format automatically. Release notes are written by hand when the maintainer creates the draft release, and the same curation writes the matching entry below. The GitHub release page and this file therefore cannot drift apart. Generated changelogs are not used.
 
@@ -20,6 +20,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Changed
 
+- **Breaking:** the project is renamed to HarnessShifter and the executable to `harness-shifter`. The per-OS config directory, settings file name, key-file name, OS credential-store identifiers, the Codex provider block id and its credential env var all changed with the brand. Installs upgrading from 0.1.1 must re-add their providers and API keys, and remove any orphaned pre-rename Codex provider block from `~/.codex/config.toml`; no automatic migration is shipped.
 - Availability is now three states - found, absent, unknown - instead of a yes/no. A probe that could not run (a spawn failure, a cancelled launch, a missing `which`) used to collapse into "not installed", so an installed harness could be refused with an install instruction it did not need and annotated `(not installed)` in the wizard's list. A failed check now refuses with what actually went wrong - harness, cause, and detection command - and carries no install hint at all; the wizard annotates it `(check failed)` instead.
 - Where a harness is reported as not installed, the message now carries the PATH caveat: the probe sees only this process's PATH, so a harness installed elsewhere is indistinguishable from one that was never installed.
 - The wizard renders state on its choices: an uninstalled harness draws its whole line in red, protocol-incompatible harnesses and models carry an `incompatible: <protocols>` annotation in orange, and the list marks an incompatible model rather than dropping it. Codex and Claude Code now show their vendor display names, "Codex CLI" and "Claude Code", in the wizard's list and the launcher's messages. Their command identifiers keep working as input.
@@ -27,11 +28,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Fixed
 
-- An interactive `codex` launch now stops codex's shared app-server daemon before the TUI starts. The TUI attaches to an already-running daemon, whose environment is fixed when it spawns, so the launch's API key never reached it. Every request failed with `Missing environment variable: HARNESSGATEWAY_API_KEY` while the identical `-p`/`--print` launch worked. The TUI now starts a fresh daemon that inherits the launch's environment.
+- An interactive `codex` launch now stops codex's shared app-server daemon before the TUI starts. The TUI attaches to an already-running daemon, whose environment is fixed when it spawns, so the launch's API key never reached it. Every request failed with `Missing environment variable: HARNESS_SHIFTER_API_KEY` while the identical `-p`/`--print` launch worked. The TUI now starts a fresh daemon that inherits the launch's environment.
 - Interactive TUI launches no longer paint into a hidden console on Windows. The child now shares the launcher's own console window, so Claude Code and other TUIs render where the user can see them instead of leaving a bare caret. Shell execution stays off, so the launch's environment variables (base URLs and keys) still reach the child.
 - An interactive terminal launch now refuses with exit 13 when stdin or stdout is redirected or piped, instead of handing the child handles nobody can read. Pass `-p`/`--print "<prompt>"` for a one-shot non-interactive run.
 - The `/responses` path segment is stripped only for harnesses that append it themselves, so an endpoint that already ends in `/responses` is not doubled for the OpenAI Chat Completions and Anthropic paths.
-- Windows-only spawn failures are gone: any process the launcher started - a harness, or the `where`/`which` availability probe every CLI harness runs first - could intermittently fail with `Win32Exception: Access is denied`. Where it landed decided what you saw: an exit-7 `Launch failed:` error; an installed harness wrongly refused with the install hint (the probe swallowed the fault); or, on an interactive `codex` launch, the same swallowed fault in the best-effort `codex app-server daemon stop` step, after which the TUI fell back to the stale daemon and reported `Missing environment variable: HARNESSGATEWAY_API_KEY` again. The cause was upstream in CliInvoke, which pinned every child to CPUs 0-15 from its start hook, so a child that exited first made that call fail. CliInvoke 3.2.0 treats a setter failure during the exit transition as benign, and the dependency is bumped to it. That bump also clears the intermittent Windows CI flake the same cause produced in the test suite.
+- Windows-only spawn failures are gone: any process the launcher started - a harness, or the `where`/`which` availability probe every CLI harness runs first - could intermittently fail with `Win32Exception: Access is denied`. Where it landed decided what you saw: an exit-7 `Launch failed:` error; an installed harness wrongly refused with the install hint (the probe swallowed the fault); or, on an interactive `codex` launch, the same swallowed fault in the best-effort `codex app-server daemon stop` step, after which the TUI fell back to the stale daemon and reported `Missing environment variable: HARNESS_SHIFTER_API_KEY` again. The cause was upstream in CliInvoke, which pinned every child to CPUs 0-15 from its start hook, so a child that exited first made that call fail. CliInvoke 3.2.0 treats a setter failure during the exit transition as benign, and the dependency is bumped to it. That bump also clears the intermittent Windows CI flake the same cause produced in the test suite.
 - The wizard's protocol gates no longer abort or loop when a stored model carries its own protocol. A stored model's protocol now outranks the provider default, the harness-step gate yields when a stored model can supply the protocol, and the wizard re-verifies the protocol after the model step. The wizard used to abort with exit 3 even though an installed harness spoke the stored model's protocol, and a model-protocol retry could bounce between the two gates forever.
 - The wizard escapes the endpoint and model name before drawing its session line, so a bracket-bearing value such as an IPv6 literal no longer crashes the prompt.
 - Claude Code launches no longer refuse a gateway model the saved list does not contain. The launcher waives the unlisted-model guard for claude-code. With a model set, the launch disables Claude Code's assumed one-million-token context-window enforcement, so the harness compacts only after the API rejects the conversation.
@@ -39,7 +40,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - OpenCode launches pass `--standalone` in both one-shot and interactive mode, so the inline config content carrying the endpoint, key, and model applies to the session.
 - The codex config block the launcher writes for a custom endpoint now sets `requires_openai_auth = false`, and codex no longer demands OpenAI authentication against a gateway. `codex exec` one-shot launches also pass `--skip-git-repo-check`, so they run outside a git repository.
 
-[0.1.2]: https://github.com/alastairlundy/HarnessGateway/compare/0.1.1...HEAD
+[0.1.2]: https://github.com/alastairlundy/harness-shifter/compare/0.1.1...HEAD
 
 ## [0.1.1] - 2026-11-20
 
@@ -55,14 +56,14 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Model-list requests keep the configured endpoint's base path and query. A base such as `https://host/my-gateway?x=1` now fetches `https://host/my-gateway/models?x=1` instead of discarding the prefix; a trailing `/models` segment is never doubled, a bare origin still fetches `/v1/models`, and a scheme-relative `//` path can no longer swap the host.
 - The launch path's trailing-slash trim now touches only the URL's path portion, so a query ending in `/` survives intact.
 - The wizard endpoint step and the saved-provider picker validate typed and stored base URLs as absolute http(s) URLs, refusing with a proper message instead of throwing `UriFormatException`.
-- Release archives keep the documented `harnessgateway-<rid>.<ext>` names instead of carrying a `HarnessGateway.<version>.` segment.
+- Release archives keep the documented `harness-shifter-<rid>.<ext>` names instead of carrying a `HarnessShifter.<version>.` segment.
 
-[0.1.1]: https://github.com/alastairlundy/HarnessGateway/releases/tag/0.1.1
+[0.1.1]: https://github.com/alastairlundy/harness-shifter/releases/tag/0.1.1
 
 ## [0.1.0] - 2026-11-20
 
 ### Added
 
-- Initial public release of the `harnessgateway` launcher.
+- Initial public release of the `harness-shifter` launcher.
 
-[0.1.0]: https://github.com/alastairlundy/HarnessGateway/releases/tag/0.1.0
+[0.1.0]: https://github.com/alastairlundy/harness-shifter/releases/tag/0.1.0

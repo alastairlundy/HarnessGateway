@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+        <IsTestProject>true</IsTestProject>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="TUnit" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\HarnessShifter.Launcher.Core\HarnessShifter.Launcher.Core.csproj" />
+        <ProjectReference Include="..\HarnessShifter.Launcher\HarnessShifter.Launcher.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The stub harness is a file-based app the tests spawn as a child
+             process, not part of the test assembly. Copy it beside the test
+             binary so the path is stable on every platform. -->
+        <Compile Remove="Fixtures/StubHarness.cs" />
+        <None Include="Fixtures/StubHarness.cs" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+</Project>

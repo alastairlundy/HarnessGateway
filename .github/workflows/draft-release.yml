@@ -55,9 +55,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^[[:space:]]*<Version>\(.*\)<\/Version>.*/\1/p' src/HarnessGateway.Launcher/HarnessGateway.Launcher.csproj)
+          version=$(sed -n 's/^[[:space:]]*<Version>\(.*\)<\/Version>.*/\1/p' src/HarnessShifter.Launcher/HarnessShifter.Launcher.csproj)
           if [ -z "$version" ]; then
-            echo "::error::No <Version> found in HarnessGateway.Launcher.csproj"
+            echo "::error::No <Version> found in HarnessShifter.Launcher.csproj"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -79,22 +79,22 @@ jobs:
           dotnet-releaser run --github-token "$GITHUB_TOKEN" --force dotnet-releaser.toml 2>&1 | tee releaser.log
 
       # Fail unless the full matrix exists with the version-less
-      # harnessgateway-<rid>.<ext> names (archive prefix == binary name).
+      # harness-shifter-<rid>.<ext> names (archive prefix == binary name).
       - name: Verify the artifact matrix and naming contract
         shell: bash
         run: |
           set -euo pipefail
           expected="
-          harnessgateway-linux-x64.tar.gz
-          harnessgateway-linux-arm64.tar.gz
-          harnessgateway-linux-x64.deb
-          harnessgateway-linux-arm64.deb
-          harnessgateway-linux-x64.rpm
-          harnessgateway-linux-arm64.rpm
-          harnessgateway-win-x64.zip
-          harnessgateway-win-arm64.zip
-          harnessgateway-osx-x64.tar.gz
-          harnessgateway-osx-arm64.tar.gz
+          harness-shifter-linux-x64.tar.gz
+          harness-shifter-linux-arm64.tar.gz
+          harness-shifter-linux-x64.deb
+          harness-shifter-linux-arm64.deb
+          harness-shifter-linux-x64.rpm
+          harness-shifter-linux-arm64.rpm
+          harness-shifter-win-x64.zip
+          harness-shifter-win-arm64.zip
+          harness-shifter-osx-x64.tar.gz
+          harness-shifter-osx-arm64.tar.gz
           "
           missing=0
           for f in $expected; do
@@ -108,7 +108,7 @@ jobs:
             ls -la artifacts-dotnet-releaser || true
             exit 1
           fi
-          echo "All ten artifacts present with the harnessgateway-<rid>.<ext> naming."
+          echo "All ten artifacts present with the harness-shifter-<rid>.<ext> naming."
 
       # Extract the changelog dotnet-releaser generated during the run
       # ("Preparing Changelog" group, "Changelog:" line) into the draft notes.
@@ -199,20 +199,20 @@ jobs:
         include:
           - os: ubuntu-latest
             rid: linux-x64
-            archive: harnessgateway-linux-x64.tar.gz
-            binary: harnessgateway
+            archive: harness-shifter-linux-x64.tar.gz
+            binary: harness-shifter
           - os: windows-latest
             rid: win-x64
-            archive: harnessgateway-win-x64.zip
-            binary: harnessgateway.exe
+            archive: harness-shifter-win-x64.zip
+            binary: harness-shifter.exe
           - os: macos-26-intel
             rid: osx-x64
-            archive: harnessgateway-osx-x64.tar.gz
-            binary: harnessgateway
+            archive: harness-shifter-osx-x64.tar.gz
+            binary: harness-shifter
           - os: macos-26
             rid: osx-arm64
-            archive: harnessgateway-osx-arm64.tar.gz
-            binary: harnessgateway
+            archive: harness-shifter-osx-arm64.tar.gz
+            binary: harness-shifter
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@v8

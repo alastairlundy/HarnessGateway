@@ -32,7 +32,7 @@ jobs:
 
       - name: Restore
         shell: bash
-        run: dotnet restore src/HarnessGateway.slnx
+        run: dotnet restore src/HarnessShifter.slnx
 
       - name: Build (Release)
         shell: bash
@@ -41,7 +41,7 @@ jobs:
         # the warning gate below.
         run: |
           set -o pipefail
-          dotnet build src/HarnessGateway.slnx --configuration Release --no-restore --nologo | tee build.log
+          dotnet build src/HarnessShifter.slnx --configuration Release --no-restore --nologo | tee build.log
 
       # Meziantou analyzer warnings are errors for NEW warnings only: the build
       # fails on any MA* signature that is not in the checked-in baseline below.
@@ -55,22 +55,22 @@ jobs:
         run: |
           set -euo pipefail
           cat > meziantou-baseline.txt <<'EOF'
-          MA0011|src/HarnessGateway.Launcher.Core/Settings/SettingsStore.cs
-          MA0015|src/HarnessGateway.Launcher/Commands/LaunchCommand.cs
-          MA0016|src/HarnessGateway.Launcher.Core/Settings/LauncherSettings.cs
-          MA0048|src/HarnessGateway.Launcher.Core/Providers/Models/ModelCatalog.cs
-          MA0048|src/HarnessGateway.Launcher.Core/Configuration/ConfigurationAction.cs
-          MA0048|src/HarnessGateway.Launcher.Core/Settings/ConfigKeyResolver.cs
-          MA0048|src/HarnessGateway.Launcher.Core/Settings/Security/ISecureKeyStore.cs
-          MA0048|src/HarnessGateway.Launcher.Core/Settings/SettingsStore.cs
-          MA0048|src/HarnessGateway.Launcher/Wizard/ModelStep.cs
-          MA0051|src/HarnessGateway.Launcher.Core/Providers/ProviderResolution.cs
-          MA0051|src/HarnessGateway.Launcher.Core/Launch/LaunchFlow.cs
-          MA0051|src/HarnessGateway.Launcher/Commands/ProviderCommands.cs
-          MA0051|src/HarnessGateway.Launcher/Commands/LaunchCommand.cs
-          MA0051|src/HarnessGateway.Launcher/Commands/LaunchOrchestrator.cs
-          MA0051|src/HarnessGateway.Launcher/Wizard/ModelStep.cs
-          MA0051|src/HarnessGateway.Launcher/Wizard/WizardPipeline.cs
+          MA0011|src/HarnessShifter.Launcher.Core/Settings/SettingsStore.cs
+          MA0015|src/HarnessShifter.Launcher/Commands/LaunchCommand.cs
+          MA0016|src/HarnessShifter.Launcher.Core/Settings/LauncherSettings.cs
+          MA0048|src/HarnessShifter.Launcher.Core/Providers/Models/ModelCatalog.cs
+          MA0048|src/HarnessShifter.Launcher.Core/Configuration/ConfigurationAction.cs
+          MA0048|src/HarnessShifter.Launcher.Core/Settings/ConfigKeyResolver.cs
+          MA0048|src/HarnessShifter.Launcher.Core/Settings/Security/ISecureKeyStore.cs
+          MA0048|src/HarnessShifter.Launcher.Core/Settings/SettingsStore.cs
+          MA0048|src/HarnessShifter.Launcher/Wizard/ModelStep.cs
+          MA0051|src/HarnessShifter.Launcher.Core/Providers/ProviderResolution.cs
+          MA0051|src/HarnessShifter.Launcher.Core/Launch/LaunchFlow.cs
+          MA0051|src/HarnessShifter.Launcher/Commands/ProviderCommands.cs
+          MA0051|src/HarnessShifter.Launcher/Commands/LaunchCommand.cs
+          MA0051|src/HarnessShifter.Launcher/Commands/LaunchOrchestrator.cs
+          MA0051|src/HarnessShifter.Launcher/Wizard/ModelStep.cs
+          MA0051|src/HarnessShifter.Launcher/Wizard/WizardPipeline.cs
           EOF
           LC_ALL=C sort -o meziantou-baseline.txt meziantou-baseline.txt
 
@@ -89,4 +89,4 @@ jobs:
 
       - name: Test (Release, full TUnit suite)
         shell: bash
-        run: dotnet test --solution src/HarnessGateway.slnx --configuration Release --no-build --no-restore
+        run: dotnet test --solution src/HarnessShifter.slnx --configuration Release --no-build --no-restore

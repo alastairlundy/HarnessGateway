@@ -50,7 +50,7 @@ One named model in a provider's catalog. An entry may override the provider's de
 
 ## Update check
 
-An on-demand CLI verb that queries GitHub Releases for a newer HarnessGateway version and reports the result without downloading, installing, or applying anything.
+An on-demand CLI verb that queries GitHub Releases for a newer HarnessShifter version and reports the result without downloading, installing, or applying anything.
 
 ## Environment Variable Scrub
 
@@ -67,3 +67,10 @@ The level the caller specifies on `launch`; the adapter passes it to the harness
 ## Codex harness reasoning mode
 
 A reasoning mode the Codex harness defines itself, rather than an effort value a model lists; `max` and `ultra` are the examples. Both are supported only on models the models.dev catalog attributes to OpenAI, so a model the catalog attributes elsewhere can use neither as a mode. `max` collides with a model reasoning effort of the same name, because a model's own effort values may include a `max` that is not the harness mode. The validator reads a Codex `max` as the mode only on an OpenAI-attributed model and as the model's own effort value everywhere else. `ultra` is always the mode, and the validator refuses it without OpenAI attribution.
+## OpenCode Go
+
+The OpenCode-operated model service whose client contract requires a stable per-conversation session identifier for routing and prompt-cache optimization.
+
+## Session identifier
+
+The stable per-conversation identifier a coding-agent client supplies, or a third-party proxy mints on its behalf, that OpenCode Go uses for routing and cache reuse. HarnessShifter does not provide a proxy and does not mint this identifier.

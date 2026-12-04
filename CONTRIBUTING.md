@@ -1,6 +1,6 @@
-# Contributing to HarnessGateway
+# Contributing to HarnessShifter
 
-Thanks for taking the time to contribute. This guide is for code contributors. It gets you from a fresh clone to a pull request that is ready for review. If you only want to report a problem or suggest an improvement, use the [issue templates](https://github.com/alastairlundy/HarnessGateway/issues/new).
+Thanks for taking the time to contribute. This guide is for code contributors. It gets you from a fresh clone to a pull request that is ready for review. If you only want to report a problem or suggest an improvement, use the [issue templates](https://github.com/alastairlundy/harness-shifter/issues/new).
 
 Two documents dictate this repository's conventions. This guide links to them instead of repeating them, so the conventions can only drift in one file:
 
@@ -17,16 +17,16 @@ Nothing else. The test suite runs on fakes, so no agent harnesses, no API keys, 
 
 ## Build
 
-The repository has exactly one solution, [`src/HarnessGateway.slnx`](src/HarnessGateway.slnx). There is no repo-root `.sln`, so always point the CLI at the slnx file:
+The repository has exactly one solution, [`src/HarnessShifter.slnx`](src/HarnessShifter.slnx). There is no repo-root `.sln`, so always point the CLI at the slnx file:
 
 ```bash
-dotnet build src/HarnessGateway.slnx
+dotnet build src/HarnessShifter.slnx
 ```
 
 ## Test
 
 ```bash
-dotnet test --solution src/HarnessGateway.slnx
+dotnet test --solution src/HarnessShifter.slnx
 ```
 
 Tests run on the native Microsoft Testing Platform, with the runner pinned by the `test.runner` entry in `global.json`. TUnit is the test framework, not xUnit or NUnit, and assertions are written `await Assert.That(...)`.
@@ -37,7 +37,7 @@ TUnit filters use `--treenode-filter`, whose value is a `/`-separated path throu
 
 ```bash
 # Run a single test class
-dotnet test --solution src/HarnessGateway.slnx --no-build --treenode-filter "/*/*/SkeletonTests/*"
+dotnet test --solution src/HarnessShifter.slnx --no-build --treenode-filter "/*/*/SkeletonTests/*"
 ```
 
 Two gotchas that cost people time here:
@@ -50,9 +50,9 @@ Two gotchas that cost people time here:
 Every push to `main` and every pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on a single Linux runner: a Release build, the full test suite, and a gate that fails on any new Meziantou analyzer warning. The known baseline is inline in the workflow file. Reproduce the gate locally:
 
 ```bash
-dotnet restore src/HarnessGateway.slnx
-dotnet build src/HarnessGateway.slnx --configuration Release --no-restore
-dotnet test --solution src/HarnessGateway.slnx --configuration Release --no-build
+dotnet restore src/HarnessShifter.slnx
+dotnet build src/HarnessShifter.slnx --configuration Release --no-restore
+dotnet test --solution src/HarnessShifter.slnx --configuration Release --no-build
 ```
 
 New analyzer warnings get fixed, not baselined.
@@ -69,7 +69,7 @@ Versions are managed with Central Package Management. Every package version live
 
 PRs target `main`. The pull request template walks you through the details. The short version:
 
-- **Tests.** Behavior changes ship with tests (TUnit, fakes-only, nothing networked in the main suite). The full suite must pass: `dotnet test --solution src/HarnessGateway.slnx`.
+- **Tests.** Behavior changes ship with tests (TUnit, fakes-only, nothing networked in the main suite). The full suite must pass: `dotnet test --solution src/HarnessShifter.slnx`.
 - **Exit codes.** The exit-code table in the README is an append-only contract. Never renumber or repurpose an existing code, and add a row to the README's Exit codes table when you claim a new one.
 - **README.** If the change affects anything a user can see or type (a flag, verb, config key, artifact, or documented behavior), update the README in the same PR. The README must match the shipped CLI surface.
 - **Scope and style.** Keep the change consistent with the file you are editing, and check `docs/agents/out-of-scope.md` before widening scope with a new flag or verb.

@@ -1,4 +1,4 @@
-# dotnet-releaser configuration for HarnessGateway.
+# dotnet-releaser configuration for HarnessShifter.
 #
 # Every value that affects produced artifacts or publish behavior is set
 # explicitly here - nothing is left at a tool default.
@@ -28,7 +28,7 @@ artifacts_folder = "artifacts-dotnet-releaser"
 enable_publish_packages_in_draft = false
 
 [msbuild]
-# The projects are listed individually rather than as HarnessGateway.slnx:
+# The projects are listed individually rather than as HarnessShifter.slnx:
 # dotnet-releaser probes every project it finds in a solution (injecting its
 # DotNetReleaserGetPackageInfo MSBuild target, which depends on GetAssemblyVersion
 # and parses OutputType) and that probe cannot digest a WiX SDK project - the
@@ -38,9 +38,9 @@ enable_publish_packages_in_draft = false
 # The three .csproj entries keep the Launcher, its Core library (skipped by app
 # packaging - it is a Library) and the TUnit test project in the build and tests.
 project = [
-  "src/HarnessGateway.Launcher/HarnessGateway.Launcher.csproj",
-  "src/HarnessGateway.Launcher.Core/HarnessGateway.Launcher.Core.csproj",
-  "src/HarnessGateway.Launcher.Tests/HarnessGateway.Launcher.Tests.csproj",
+  "src/HarnessShifter.Launcher/HarnessShifter.Launcher.csproj",
+  "src/HarnessShifter.Launcher.Core/HarnessShifter.Launcher.Core.csproj",
+  "src/HarnessShifter.Launcher.Tests/HarnessShifter.Launcher.Tests.csproj",
 ]
 configuration = "Release"
 configuration_debug = "Debug"
@@ -81,7 +81,7 @@ enable = false
 
 [github]
 user = "alastairlundy"
-repo = "HarnessGateway"
+repo = "harness-shifter"
 base = "https://github.com"
 api = "https://api.github.com"
 # No version prefix: tags are unprefixed (0.1.0) and equal the csproj <Version>.
@@ -131,17 +131,17 @@ publish = false
 # ---------------------------------------------------------------------------
 # Artifact matrix - the complete set of produced files.
 #
-# Linux archives: tar.gz, version-less and named `harnessgateway-<rid>.tar.gz`
-# so the archive prefix equals the binary name (AssemblyName `harnessgateway`).
+# Linux archives: tar.gz, version-less and named `harness-shifter-<rid>.tar.gz`
+# so the archive prefix equals the binary name (AssemblyName `harness-shifter`).
 # dotnet-releaser derives the default archive name from PackageId, which is
-# capitalized (`HarnessGateway`), so the renamer must match case-insensitively;
+# capitalized (`HarnessShifter`), so the renamer matches `harness-?shifter` case-insensitively;
 # the replacement keeps the lowercase shape. The renamer strips the default
-# `harnessgateway.<version>.` segment from every archive file name (deb/rpm are
+# `HarnessShifter.<version>.` segment from every archive file name (deb/rpm are
 # already emitted without a version segment and never match).
 #
 # The windows zip and macOS tar.gz archives are NOT produced here: the
 # windows/macos jobs in publish-release.yml name them
-# `harnessgateway-<rid>.zip|.tar.gz` directly.
+# `harness-shifter-<rid>.zip|.tar.gz` directly.
 # ---------------------------------------------------------------------------
 
 [[pack]]
@@ -150,4 +150,4 @@ publish = false
 publish = true
 rid = ["linux-x64", "linux-arm64"]
 kinds = ["tar", "deb", "rpm"]
-renamer = [{ pattern = '(?i)^harnessgateway\.\d+(\.\d+)+(-[\w.-]+)?\.', replace = 'harnessgateway-' }]
+renamer = [{ pattern = '(?i)^harness-?shifter\.\d+(\.\d+)+(-[\w.-]+)?\.', replace = 'harness-shifter-' }]

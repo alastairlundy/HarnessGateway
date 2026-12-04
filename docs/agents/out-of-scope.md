@@ -1,10 +1,10 @@
 # Out of scope: standing refusals
 
-Proposed, considered, and deliberately rejected behaviors for the `harnessgateway` launcher. Do not re-propose any of these without a new decision; each was a considered rejection, not an oversight. (The dated decisions behind them are preserved in git history; this file preserves the refusals, not the process.)
+Proposed, considered, and deliberately rejected behaviors for the `harness-shifter` launcher. Do not re-propose any of these without a new decision; each was a considered rejection, not an oversight. (The dated decisions behind them are preserved in git history; this file preserves the refusals, not the process.)
 
 ## Credentials
 
-- **Per-launch API-key overrides** (`--key` on `launch`, a `HARNESSGATEWAY_API_KEY` env var, env-var passthrough). Keys come only from the resolved provider entry's credential-store record. Rejected: argv/shell-history and process-listing secret exposure, masked config mistakes, and an undocumented contract surface. To use a different key, save it on a provider entry via the top-level `provider add` and `provider set-key` verbs.
+- **Per-launch API-key overrides** (`--key` on `launch`, a per-launch key env var, env-var passthrough). Keys come only from the resolved provider entry's credential-store record. Rejected: argv/shell-history and process-listing secret exposure, masked config mistakes, and an undocumented contract surface. To use a different key, save it on a provider entry via the top-level `provider add` and `provider set-key` verbs.
 - **Dummy/placeholder API keys.** When no key is saved the launcher omits the credential rather than inventing a placeholder; injection happens only when a key was saved.
 
 ## Settings
@@ -20,7 +20,7 @@ Proposed, considered, and deliberately rejected behaviors for the `harnessgatewa
 
 ## Adapters
 
-- **Derived or adoptable Codex provider ids.** The launcher writes exactly `[model_providers.harnessgateway]`. Per-provider derived ids accumulate launcher blocks in user config and complicate restore; "adopting" (overwriting) a user-authored provider block is the lasting damage the launcher exists to avoid. A pre-existing block with the reserved id refuses the launch before any write.
+- **Derived or adoptable Codex provider ids.** The launcher writes exactly `[model_providers.harness-shifter]`. Per-provider derived ids accumulate launcher blocks in user config and complicate restore; "adopting" (overwriting) a user-authored provider block is the lasting damage the launcher exists to avoid. A pre-existing block with the reserved id refuses the launch before any write.
 
 ## CLI surface
 
@@ -41,7 +41,7 @@ Proposed, considered, and deliberately rejected behaviors for the `harnessgatewa
 
 ## Packaging
 
-- **NuGet/dotnet-tool distribution.** A standing refusal. `.nupkg` output and NuGet publishing are explicitly disabled in `dotnet-releaser.toml`. Releases ship per-OS `harnessgateway-<rid>` archives (zip on Windows, tar.gz elsewhere) plus `.deb` and `.rpm` packages for the Linux RIDs.
+- **NuGet/dotnet-tool distribution.** A standing refusal. `.nupkg` output and NuGet publishing are explicitly disabled in `dotnet-releaser.toml`. Releases ship per-OS `harness-shifter-<rid>` archives (zip on Windows, tar.gz elsewhere) plus `.deb` and `.rpm` packages for the Linux RIDs.
 - **Package signing.** `.deb`/`.rpm` ship unsigned. Signing is refused, not deferred, so no GPG or other signing key material exists in the pipeline and installers warn about the missing signature. Reintroducing signing is a new decision that must also state its key-management and secrets posture.
 - **Third-party repository writes: WinGet manifest PRs are the one exception.** The release process may create or update manifest pull requests (PRs) to `microsoft/winget-pkgs`, and that is the only third-party write permitted anywhere in the pipeline. Installer binaries stay hosted on this repository's releases; every other third-party write stays refused.
 - **Homebrew and Scoop channels.** Explicitly disabled in `dotnet-releaser.toml`, including Homebrew's auto-tap-repository creation. No release step may create or write to any GitHub repository other than this one; the WinGet manifest PR carve-out above is the sole exception. macOS users install from tar.gz and Windows users from the MSI or zip. Adding any package-manager channel later is a new decision that must state its repository-ownership and permission model.

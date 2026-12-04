@@ -1,15 +1,15 @@
-# HarnessGateway
+# HarnessShifter
 
 <div align="center">
 
-[![CI](https://img.shields.io/github/actions/workflow/status/alastairlundy/HarnessGateway/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/alastairlundy/HarnessGateway/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/alastairlundy/harness-shifter/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/alastairlundy/harness-shifter/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MPL--2.0-blue.svg?style=flat-square)](https://www.mozilla.org/en-US/MPL/2.0/)
-[![Latest release](https://img.shields.io/github/v/release/alastairlundy/HarnessGateway?style=flat-square)](https://github.com/alastairlundy/HarnessGateway/releases)
-[![Downloads (latest release)](https://img.shields.io/github/downloads/alastairlundy/HarnessGateway/total?style=flat-square)](https://github.com/alastairlundy/HarnessGateway/releases)
+[![Latest release](https://img.shields.io/github/v/release/alastairlundy/harness-shifter?style=flat-square)](https://github.com/alastairlundy/harness-shifter/releases)
+[![Downloads (latest release)](https://img.shields.io/github/downloads/alastairlundy/harness-shifter/total?style=flat-square)](https://github.com/alastairlundy/harness-shifter/releases)
 
 </div>
 
-HarnessGateway is a command-line launcher for agent harnesses. Point it at an
+HarnessShifter is a command-line launcher for agent harnesses. Point it at an
 OpenAI- or Anthropic-compatible endpoint, name the harness to run, and it
 starts that harness against your endpoint. Credentials live outside the
 settings file: in your OS credential store on macOS and Linux, and in a
@@ -21,7 +21,7 @@ privacy policy.
 ### WinGet (Windows)
 
 ```bash
-winget install AlastairLundy.HarnessGateway
+winget install AlastairLundy.HarnessShifter
 ```
 
 > **Pending first submission.** This package is not in WinGet's official source
@@ -39,17 +39,17 @@ them.
 
 | Architecture | Installer |
 |--------------|-----------|
-| Windows x64 | `harnessgateway-win-x64.msi` |
-| Windows ARM64 | `harnessgateway-win-arm64.msi` |
+| Windows x64 | `harness-shifter-win-x64.msi` |
+| Windows ARM64 | `harness-shifter-win-arm64.msi` |
 
 Download the one for your architecture from
-[GitHub Releases](https://github.com/alastairlundy/HarnessGateway/releases)
+[GitHub Releases](https://github.com/alastairlundy/harness-shifter/releases)
 and run it. Installed that way, it defaults to per-machine: Program Files,
 with a UAC prompt. To install for the current user's account instead, pass
 the per-user switch:
 
 ```bash
-msiexec /i harnessgateway-win-x64.msi ALLUSERS=2 MSIINSTALLPERUSER=1
+msiexec /i harness-shifter-win-x64.msi ALLUSERS=2 MSIINSTALLPERUSER=1
 ```
 
 The switch combines with the silent flags too. Put `/quiet /norestart`
@@ -58,23 +58,23 @@ per-machine choice as a scope step. Either mode registers an Add/Remove
 Programs entry, so uninstalling is the standard Windows uninstall path, and
 either mode adds the install directory to PATH - the machine PATH for
 per-machine installs, your user PATH for per-user installs - so
-`harnessgateway` is callable from a newly opened terminal. Uninstalling
+`harness-shifter` is callable from a newly opened terminal. Uninstalling
 removes that entry. The MSI ships unsigned like everything else here, so
 SmartScreen warns about it exactly as described below.
 
 ### Archives
 
 Download the archive for your platform from
-[GitHub Releases](https://github.com/alastairlundy/HarnessGateway/releases):
+[GitHub Releases](https://github.com/alastairlundy/harness-shifter/releases):
 
 | Platform | Archive |
 |----------|---------|
-| Linux x64 | `harnessgateway-linux-x64.tar.gz` |
-| Linux ARM64 | `harnessgateway-linux-arm64.tar.gz` |
-| Windows x64 | `harnessgateway-win-x64.zip` |
-| Windows ARM64 | `harnessgateway-win-arm64.zip` |
-| macOS x64 | `harnessgateway-osx-x64.tar.gz` |
-| macOS ARM64 | `harnessgateway-osx-arm64.tar.gz` |
+| Linux x64 | `harness-shifter-linux-x64.tar.gz` |
+| Linux ARM64 | `harness-shifter-linux-arm64.tar.gz` |
+| Windows x64 | `harness-shifter-win-x64.zip` |
+| Windows ARM64 | `harness-shifter-win-arm64.zip` |
+| macOS x64 | `harness-shifter-osx-x64.tar.gz` |
+| macOS ARM64 | `harness-shifter-osx-arm64.tar.gz` |
 
 Unpack it wherever you like and put the directory on your `PATH`. The binaries
 are self-contained, so you don't need to install .NET.
@@ -83,14 +83,14 @@ Linux also has native packages for both architectures:
 
 | Distro | Package |
 |--------|---------|
-| Debian / Ubuntu | `harnessgateway-linux-x64.deb`, `harnessgateway-linux-arm64.deb` |
-| Fedora / RHEL | `harnessgateway-linux-x64.rpm`, `harnessgateway-linux-arm64.rpm` |
+| Debian / Ubuntu | `harness-shifter-linux-x64.deb`, `harness-shifter-linux-arm64.deb` |
+| Fedora / RHEL | `harness-shifter-linux-x64.rpm`, `harness-shifter-linux-arm64.rpm` |
 
 These `.deb` and `.rpm` packages are unsigned. The build pipeline doesn't
 carry a GPG key, so there's nothing to import and no repository to add.
 Install the file you downloaded directly, with
-`dpkg -i harnessgateway-linux-x64.deb` or
-`rpm -i harnessgateway-linux-x64.rpm` (`dnf install ./<package>` also works).
+`dpkg -i harness-shifter-linux-x64.deb` or
+`rpm -i harness-shifter-linux-x64.rpm` (`dnf install ./<package>` also works).
 Your package manager will warn about the missing signature; that's expected,
 and it's why you should only download from the GitHub Releases page above.
 The plain archives install the same result on every platform and skip that
@@ -103,7 +103,7 @@ or notarized.
 On macOS, Gatekeeper blocks the first launch of a binary that a browser
 downloaded and shows a "cannot verify" dialog instead. Open
 System Settings > Privacy & Security, find the blocked launch of
-`harnessgateway`, and click Open Anyway. After that, the binary launches
+`harness-shifter`, and click Open Anyway. After that, the binary launches
 normally. Downloading with `curl`, or unpacking in a terminal, skips the
 check, since only browsers mark files for quarantine.
 
@@ -116,7 +116,7 @@ since every build produces a new binary.
 
 ## Harnesses
 
-HarnessGateway launches seven agent harnesses, none of which come bundled
+HarnessShifter launches seven agent harnesses, none of which come bundled
 with it. Install whichever ones you want from the table below and the
 launcher will find them: CLI harnesses through a `PATH` lookup, GUI harnesses
 through that lookup plus your OS's conventional install locations.
@@ -139,7 +139,7 @@ If you request a protocol that the harness doesn't support, the launcher
 exits with exit code 3 and prints the protocols that harness supports.
 
 The **Harness Identifier** column holds what you actually type:
-`harnessgateway launch copilot`. The **Harness Name** column is only a display
+`harness-shifter launch copilot`. The **Harness Name** column is only a display
 label, used by the wizard and quoted in error messages; the launcher does not
 accept it as input. This distinction is easy to miss because the identifier
 and the name match for most harnesses. It causes confusion in two cases.
@@ -169,7 +169,7 @@ prints the install command for that harness. In the wizard, undetectable
 harnesses are labeled `not installed`, and the same hint is printed if you
 pick one anyway.
 
-HarnessGateway never edits your shell profile or its own environment. Every
+HarnessShifter never edits your shell profile or its own environment. Every
 setting in the table below is passed only to the process it starts:
 
 | Harness Identifier | How it's configured |
@@ -177,13 +177,13 @@ setting in the table below is passed only to the process it starts:
 | `opencode`, `kilo`, `pi` | `OPENAI_*` or `ANTHROPIC_*` env vars |
 | `copilot` | `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE` |
 | `claude-code` | `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL` |
-| `codex` | a `model_providers.harnessgateway` block written to `config.toml`, plus the `OPENAI_BASE_URL` process variable |
+| `codex` | a `model_providers.harness-shifter` block written to `config.toml`, plus the `OPENAI_BASE_URL` process variable |
 | `opencode-desktop` | `OPENAI_*` or `ANTHROPIC_*` env vars plus `OPENCODE_CONFIG_CONTENT`, an inline session config the app's sidecar server reads. The launcher never writes the app's own config file |
 
 ## Usage
 
 ```bash
-harnessgateway launch [HARNESS] [options]
+harness-shifter launch [HARNESS] [options]
 ```
 
 | Option | Effect |
@@ -231,8 +231,8 @@ spelling (`claude -p`, `opencode run`, `kilo run`, `codex exec`,
 terminal is needed, so this is the form for scripts and CI:
 
 ```bash
-harnessgateway launch claude-code -p "summarize the git history"
-echo "fix the failing test" | harnessgateway launch claude-code -p
+harness-shifter launch claude-code -p "summarize the git history"
+echo "fix the failing test" | harness-shifter launch claude-code -p
 ```
 
 `-p` with no value reads the prompt from stdin. Two misuses exit with exit
@@ -243,15 +243,15 @@ provider, key, model, and `--persist` behaviour - is unchanged from an
 interactive session.
 
 ```bash
-harnessgateway --version
+harness-shifter --version
 ```
 
-`harnessgateway --version` prints your build's version number, for example
+`harness-shifter --version` prints your build's version number, for example
 `0.1.0`, and exits with exit code 0. Quote it when you report a bug. The
 version never appears in the archive file names, and it has no connection to
 the settings `schemaVersion` that `config get schemaVersion` reports.
 
-Run `harnessgateway` with no arguments, or `harnessgateway launch` with no
+Run `harness-shifter` with no arguments, or `harness-shifter launch` with no
 harness identifier and no options, and you get the interactive wizard
 instead. The wizard
 prompts for the harness, provider, key, and model, in that order. For the model step it
@@ -298,7 +298,7 @@ name is close.
 
 Most harnesses read their settings from environment variables and leave no
 trace on disk. `codex` is the exception. It reads its provider from
-`config.toml`, so HarnessGateway writes a `model_providers.harnessgateway`
+`config.toml`, so HarnessShifter writes a `model_providers.harness-shifter`
 block there (`$CODEX_HOME/config.toml`, or `~/.codex/config.toml` by default)
 and passes the key through the environment variable that block names.
 
@@ -309,7 +309,7 @@ keep the edited file. If the launcher dies before it can restore, the next
 launch replays the backup before doing anything else, so a crash can't leave
 a half-written config behind.
 
-If your `config.toml` already contains a `model_providers.harnessgateway`
+If your `config.toml` already contains a `model_providers.harness-shifter`
 block that you wrote yourself, the launcher makes no changes to it and exits
 with exit code 10 rather than adopt or overwrite it. Rename the block or
 point `CODEX_HOME` elsewhere.
@@ -320,7 +320,7 @@ daemon. When one is already running - started by any earlier codex session -
 it attaches to that instead of starting its own, and a daemon keeps the
 environment it was spawned with. The API key this launch passes to its
 child never reaches the daemon, so every request fails with
-`Missing environment variable: HARNESSGATEWAY_API_KEY`. Stopping the shared
+`Missing environment variable: HARNESS_SHIFTER_API_KEY`. Stopping the shared
 daemon makes the TUI start a fresh one that inherits this launch's
 environment. A `-p`/`--print` launch skips the step, because `codex exec`
 runs inside its own process and never consults the daemon.
@@ -378,7 +378,7 @@ harnesses that can take a level interactively.
 ### Launching a GUI harness
 
 `opencode-desktop` is the first GUI harness. It launches like any other
-(`harnessgateway launch opencode-desktop`), with three differences.
+(`harness-shifter launch opencode-desktop`), with three differences.
 
 **`--persist config` also selects the launch mode.** With it, the launcher
 applies the configuration, starts the app, and returns immediately with
@@ -396,14 +396,14 @@ where stdin is piped and nothing can answer the question. Pass `--confirm-runnin
 answer yourself and skip the prompt in every context, interactive or not:
 
 ```bash
-harnessgateway launch opencode-desktop --persist config --confirm-running
+harness-shifter launch opencode-desktop --persist config --confirm-running
 ```
 
 Using `--confirm-running` with a CLI harness is a usage error (exit code 2):
 CLI harnesses have no running instance to confirm.
 
 **Keys are never written in plaintext.** On Windows a saved API key is stored
-as DPAPI-encrypted ciphertext in `HarnessGateway-keys.json` in the config
+as DPAPI-encrypted ciphertext in `HarnessShifter-keys.json` in the config
 directory, bound to your Windows user account; on macOS it lives in the login
 keychain and on Linux in the Secret Service keyring. The launcher never writes
 key material to the settings file or to a harness configuration file. A saved
@@ -417,7 +417,7 @@ provider entries; there is no per-launch key for GUI harnesses either.
 ## Update check
 
 ```bash
-harnessgateway update check
+harness-shifter update check
 ```
 
 The Update check compares this build's version against the latest published
@@ -438,10 +438,10 @@ check inside that window makes no network call, prints how much cooldown
 time remains, and exits 0. Pass `--force` to bypass the window:
 
 ```bash
-harnessgateway update check --force
+harness-shifter update check --force
 ```
 
-Bare `harnessgateway update` runs nothing: it exits 2 (usage error) with a
+Bare `harness-shifter update` runs nothing: it exits 2 (usage error) with a
 suggestion naming `update check`, rather than defaulting to a behavior.
 
 ## Migration note
@@ -456,12 +456,12 @@ from you. The rename itself changes no exit codes.
 ## Configuration
 
 ```bash
-harnessgateway config show
-harnessgateway config get <key>
-harnessgateway config set <key> <value>
-harnessgateway config clear <key> [provider]
-harnessgateway config reset [--yes]
-harnessgateway config path
+harness-shifter config show
+harness-shifter config get <key>
+harness-shifter config set <key> <value>
+harness-shifter config clear <key> [provider]
+harness-shifter config reset [--yes]
+harness-shifter config path
 ```
 
 `config show` prints the default provider: its endpoint, protocol, and default
@@ -512,9 +512,9 @@ over the saved default; see [Reasoning levels](#reasoning-levels).
 `config clear` removes a saved default without deleting provider entries:
 
 ```bash
-harnessgateway config clear defaultReasoningLevel
-harnessgateway config clear defaultModel <provider>
-harnessgateway config clear defaultModel
+harness-shifter config clear defaultReasoningLevel
+harness-shifter config clear defaultModel <provider>
+harness-shifter config clear defaultModel
 ```
 
 `defaultReasoningLevel` is global and takes no provider name. `defaultModel`
@@ -541,11 +541,11 @@ The `provider` subcommands create and manage the saved entries that
 `launch` and `--provider` refer to:
 
 ```bash
-harnessgateway provider add <name> --endpoint URL --protocol PROTOCOL [--key SECRET | --key-env VAR]
-harnessgateway provider list
-harnessgateway provider remove <name>
-harnessgateway provider set-key <name> [--key SECRET | --key-env VAR]
-harnessgateway provider clear-key <name>
+harness-shifter provider add <name> --endpoint URL --protocol PROTOCOL [--key SECRET | --key-env VAR]
+harness-shifter provider list
+harness-shifter provider remove <name>
+harness-shifter provider set-key <name> [--key SECRET | --key-env VAR]
+harness-shifter provider clear-key <name>
 ```
 
 `provider add` creates an entry, or replaces an existing one of the same name.
@@ -599,9 +599,9 @@ Model entries for a provider are managed through the `provider model`
 sub-verbs (models are deliberately not scriptable through `config set`):
 
 ```bash
-harnessgateway provider model add <provider> <name> [--protocol PROTOCOL] [--endpoint URL]
-harnessgateway provider model remove <provider> <name>
-harnessgateway provider model list <provider>
+harness-shifter provider model add <provider> <name> [--protocol PROTOCOL] [--endpoint URL]
+harness-shifter provider model remove <provider> <name>
+harness-shifter provider model list <provider>
 ```
 
 `provider model add` appends a new entry to the catalog. `--protocol` is
@@ -658,7 +658,7 @@ entry.
 
 A Harness-side provider is a provider identity a harness uses in its own model
 catalog to resolve model references, distinct from a Provider, which is a saved
-launcher entry. HarnessGateway looks up the bare name in its local copy of the
+launcher entry. HarnessShifter looks up the bare name in its local copy of the
 models.dev catalog:
 
 - Exactly one match: the launcher sends the qualified reference to the
@@ -735,22 +735,22 @@ with no path fetches `/v1/models`.
 
 | | |
 |---|---|
-| Windows | `%APPDATA%\HarnessGateway` |
-| macOS | `~/Library/Application Support/HarnessGateway` |
-| Linux | `$XDG_CONFIG_HOME/HarnessGateway`, else `~/.config/HarnessGateway` |
-| models.dev catalog cache | `%LOCALAPPDATA%\HarnessGateway` (Windows), `~/Library/Caches/HarnessGateway` (macOS), `$XDG_CACHE_HOME/HarnessGateway` or `~/.cache/HarnessGateway` (Linux) |
+| Windows | `%APPDATA%\HarnessShifter` |
+| macOS | `~/Library/Application Support/HarnessShifter` |
+| Linux | `$XDG_CONFIG_HOME/HarnessShifter`, else `~/.config/HarnessShifter` |
+| models.dev catalog cache | `%LOCALAPPDATA%\HarnessShifter` (Windows), `~/Library/Caches/HarnessShifter` (macOS), `$XDG_CACHE_HOME/HarnessShifter` or `~/.cache/HarnessShifter` (Linux) |
 
-`HarnessGateway-launcher.json` holds the entry list, the default pointer, the
+`HarnessShifter-launcher.json` holds the entry list, the default pointer, the
 global `defaultReasoningLevel`, `schemaVersion`, per-entry default models, and
 each provider's model catalog.
 An API key shows up in the file only as an opaque reference like
 `hgkey:<name>`. The secret itself lives under that identifier in an OS
 credential store: on macOS the login keychain, on Linux the Secret Service
-keyring, and on Windows `HarnessGateway-keys.json` in this same directory,
+keyring, and on Windows `HarnessShifter-keys.json` in this same directory,
 where it is stored as DPAPI-encrypted ciphertext bound to your Windows user
 account. The directory also holds `update-check.timestamp`, a `backups/`
 subdirectory for config-file backup markers, and briefly, during a legacy
-migration, `HarnessGateway-launcher.json.migrating`.
+migration, `HarnessShifter-launcher.json.migrating`.
 
 The models.dev catalog snapshot, `models-dev-catalog.json`, lives in the cache
 directory above rather than beside the settings file. It is reproducible data.
@@ -758,9 +758,9 @@ The launcher refetches a snapshot older than one hour at launch, and deleting
 the file forces a fetch on the next launch. See
 [Models and provider disambiguation](#models-and-provider-disambiguation).
 
-To delete saved keys, run `harnessgateway provider clear-key <name>` or
-`harnessgateway provider remove <name>`, or delete `HarnessGateway-keys.json`
-(Windows) / the `HarnessGateway` keyring items (macOS and Linux) directly. See
+To delete saved keys, run `harness-shifter provider clear-key <name>` or
+`harness-shifter provider remove <name>`, or delete `HarnessShifter-keys.json`
+(Windows) / the `HarnessShifter` keyring items (macOS and Linux) directly. See
 [PRIVACY.md](PRIVACY.md) for the full removal steps.
 
 When the loader opens a version-1 file, it migrates it automatically:
@@ -783,7 +783,7 @@ leaves it untouched.
 | 7 | ConfigRestoreFailure | Credential-store failure (absent key or store error), a settings file that cannot be written during `config reset`, or an unexpected fault inside the launch flow, including a config restore that fails. Messages from the unexpected path start with `Launch failed:` |
 | 8 | UnknownProviderName | `--provider` matched no entry (unknown provider name), the default-provider pointer is set but names no saved entry (DanglingDefaultProvider), or the pointer is empty while saved entries exist (AbsentDefaultProvider, no first-entry fallback) |
 | 9 | UnsupportedSettingsSchema | `schemaVersion` is missing, malformed, or newer than this build. Nothing is written |
-| 10 | ConfigConflict | A user-authored `model_providers.harnessgateway` block already exists in the codex config |
+| 10 | ConfigConflict | A user-authored `model_providers.harness-shifter` block already exists in the codex config |
 | 11 | UpdateAvailable | `update check` found a newer release and reports both versions; it downloads, installs, and applies nothing |
 | 12 | CheckFailed | `update check` could not complete: a network failure, an HTTP error from the releases endpoint, or a response it cannot parse |
 | 13 | TerminalRequired | An interactive CLI launch with no terminal on stdin or stdout (piped or redirected): the harness would render into handles nobody can read. Run from a real terminal, or pass `-p`/`--print` for a one-shot run |

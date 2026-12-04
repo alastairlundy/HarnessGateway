@@ -7,7 +7,7 @@
 ## Checklist
 
 - [ ] Tests added or updated, and the full suite passes
-      (`dotnet test --solution src/HarnessGateway.slnx`)
+      (`dotnet test --solution src/HarnessShifter.slnx`)
 - [ ] Exit-code impact considered. The exit-code table in the README is an
       append-only contract, so no existing code was renumbered or repurposed,
       and any new code gets a new row in that table

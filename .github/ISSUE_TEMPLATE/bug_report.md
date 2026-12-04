@@ -11,12 +11,12 @@ Thanks for the report. Please search existing issues first.
 Never paste API keys, tokens, or other secrets. Redact them before submitting.
 -->
 
-## HarnessGateway version
+## HarnessShifter version
 
-Run `harnessgateway --version` and paste the output (for example `0.1.0`).
+Run `harness-shifter --version` and paste the output (for example `0.1.0`).
 
 ```
-harnessgateway --version
+harness-shifter --version
 ```
 
 The version deliberately stays out of the archive file names, so `--version`
