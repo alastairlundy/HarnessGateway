@@ -438,3 +438,4 @@ artifacts-dotnet-releaser
 /src/.idea
 /.firecrawl
 /manifests
+/.kilo
