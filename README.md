@@ -2,10 +2,10 @@
 
 <div align="center">
 
-[![CI](https://img.shields.io/github/actions/workflow/status/alastairlundy/harness-shifter/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/alastairlundy/harness-shifter/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/alastairlundy/HarnessShifter/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/alastairlundy/HarnessShifter/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MPL--2.0-blue.svg?style=flat-square)](https://www.mozilla.org/en-US/MPL/2.0/)
-[![Latest release](https://img.shields.io/github/v/release/alastairlundy/harness-shifter?style=flat-square)](https://github.com/alastairlundy/harness-shifter/releases)
-[![Downloads (latest release)](https://img.shields.io/github/downloads/alastairlundy/harness-shifter/total?style=flat-square)](https://github.com/alastairlundy/harness-shifter/releases)
+[![Latest release](https://img.shields.io/github/v/release/alastairlundy/HarnessShifter?style=flat-square)](https://github.com/alastairlundy/HarnessShifter/releases)
+[![Downloads (latest release)](https://img.shields.io/github/downloads/alastairlundy/HarnessShifter/total?style=flat-square)](https://github.com/alastairlundy/HarnessShifter/releases)
 
 </div>
 
@@ -43,7 +43,7 @@ them.
 | Windows ARM64 | `harness-shifter-win-arm64.msi` |
 
 Download the one for your architecture from
-[GitHub Releases](https://github.com/alastairlundy/harness-shifter/releases)
+[GitHub Releases](https://github.com/alastairlundy/HarnessShifter/releases)
 and run it. Installed that way, it defaults to per-machine: Program Files,
 with a UAC prompt. To install for the current user's account instead, pass
 the per-user switch:
@@ -65,7 +65,7 @@ SmartScreen warns about it exactly as described below.
 ### Archives
 
 Download the archive for your platform from
-[GitHub Releases](https://github.com/alastairlundy/harness-shifter/releases):
+[GitHub Releases](https://github.com/alastairlundy/HarnessShifter/releases):
 
 | Platform | Archive |
 |----------|---------|
