@@ -12,9 +12,25 @@ Deferred decisions and future work. Standing "we deliberately don't do this" ref
 
 Deferred out of the v1 scope; the pattern to follow is any shipped adapter (`Core/Adapters/*Adapter.cs`).
 
+### Candidate harnesses to evaluate
+
+Harnesses worth considering for future support, not yet committed work:
+
+- [ ] Google Antigravity CLI
+- [ ] Google Antigravity (Desktop App)
+- [ ] Goose CLI
+- [ ] Goose (Desktop App)
+- [ ] Droid CLI
+- [ ] Cline CLI (already tracked above)
+- [ ] Cursor CLI
+- [ ] OpenHands
+- [ ] DeepAgents
+- [ ] Junie CLI
+- [ ] DeepSeek Harness
+
 ## Install discovery
 
-- [ ] Portable install locations (AppImage, an unzipped archive, a folder outside the conventional roots). Discovery stays deliberately shallow, because an executable must sit where a real install puts it, directly under a root. Widen it when a portable-install case exists.
+- [ ] Portable install locations (AppImage, an unzipped archive, a folder outside the conventional roots).
 
 ## Testing
 
