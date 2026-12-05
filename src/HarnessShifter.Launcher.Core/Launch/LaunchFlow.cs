@@ -996,8 +996,7 @@ public sealed class LaunchFlow
         // DefaultProvider. Only the provider case calls this. An ad-hoc launch
         // has no stored entry to persist onto and never reaches this method.
         LauncherSettings current = await _settingsStore.LoadAsync(ct).ConfigureAwait(true);
-        int index = current.Providers.FindIndex(b =>
-            string.Equals(b.Name, providerName, StringComparison.OrdinalIgnoreCase));
+        int index = ConfigKeyResolver.IndexOfProvider(current.Providers, providerName);
 
         if (index < 0)
         {

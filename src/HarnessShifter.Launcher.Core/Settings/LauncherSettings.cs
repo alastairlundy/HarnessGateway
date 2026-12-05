@@ -14,7 +14,7 @@ public sealed record LauncherSettings
     public const int CurrentSchemaVersion = 3;
 
     [JsonPropertyName("providers")]
-    public List<Provider> Providers { get; init; } = [];
+    public IList<Provider> Providers { get; init; } = [];
 
     [JsonPropertyName("defaultProvider")]
     public string DefaultProvider { get; init; } = string.Empty;

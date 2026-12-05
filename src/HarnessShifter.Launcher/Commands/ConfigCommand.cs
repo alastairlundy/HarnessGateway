@@ -440,8 +440,7 @@ public sealed class ConfigCommand : Command
 
     internal static void UpdateProvider(LauncherSettings settings, Provider updated)
     {
-        int index = settings.Providers.FindIndex(b =>
-            string.Equals(b.Name, updated.Name, StringComparison.OrdinalIgnoreCase));
+        int index = ConfigKeyResolver.IndexOfProvider(settings.Providers, updated.Name);
 
         if (index >= 0)
         {

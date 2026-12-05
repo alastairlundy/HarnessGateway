@@ -57,7 +57,6 @@ jobs:
           cat > meziantou-baseline.txt <<'EOF'
           MA0011|src/HarnessShifter.Launcher.Core/Settings/SettingsStore.cs
           MA0015|src/HarnessShifter.Launcher/Commands/LaunchCommand.cs
-          MA0016|src/HarnessShifter.Launcher.Core/Settings/LauncherSettings.cs
           MA0048|src/HarnessShifter.Launcher.Core/Providers/Models/ModelCatalog.cs
           MA0048|src/HarnessShifter.Launcher.Core/Configuration/ConfigurationAction.cs
           MA0048|src/HarnessShifter.Launcher.Core/Settings/ConfigKeyResolver.cs

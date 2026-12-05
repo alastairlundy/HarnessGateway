@@ -306,8 +306,13 @@ internal sealed class ProviderCommands : Command
                 }
             }
 
-            settings.Providers.RemoveAll(b =>
-                string.Equals(b.Name, entry.Name, StringComparison.OrdinalIgnoreCase));
+            for (int i = settings.Providers.Count - 1; i >= 0; i--)
+            {
+                if (string.Equals(settings.Providers[i].Name, entry.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    settings.Providers.RemoveAt(i);
+                }
+            }
             _settingsStore.Save(settings);
 
             if (keyFailure is not null)

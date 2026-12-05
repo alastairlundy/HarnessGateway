@@ -170,8 +170,7 @@ public static class ConfigKeyResolver
 
     private static ConfigKeyResult ClearOneDefaultModel(LauncherSettings settings, string provider)
     {
-        int index = settings.Providers.FindIndex(b =>
-            string.Equals(b.Name, provider, StringComparison.OrdinalIgnoreCase));
+        int index = IndexOfProvider(settings.Providers, provider);
         if (index < 0)
         {
             return Fail(ConfigKeyFailure.UnknownProviderName, $"unknown provider name '{provider}'.");
@@ -310,8 +309,7 @@ public static class ConfigKeyResolver
     {
         // Field writes never create entries and never touch ApiKey: only the
         // addressed endpoint/protocol/defaultModel changes.
-        int index = settings.Providers.FindIndex(b =>
-            string.Equals(b.Name, entry.Name, StringComparison.OrdinalIgnoreCase));
+        int index = IndexOfProvider(settings.Providers, entry.Name);
 
         if (index >= 0)
         {
@@ -362,6 +360,23 @@ public static class ConfigKeyResolver
         name = rest[..separator];
         field = rest[(separator + 1)..];
         return !field.Contains('.', StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Case-insensitive provider-name lookup over the entries list. Returns the
+    /// zero-based index, or -1 when no entry matches.
+    /// </summary>
+    internal static int IndexOfProvider(IList<Provider> providers, string name)
+    {
+        for (int index = 0; index < providers.Count; index++)
+        {
+            if (string.Equals(providers[index].Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     private static Result<Provider> FindProvider(LauncherSettings settings, string name) =>
